@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -21,6 +22,18 @@ func run() (int, error) {
 	if path == "" {
 		return statusBadConfiguration, errors.New("WRAPPED_DB_PATH is required")
 	}
+	tokenPath := os.Getenv("WRAPPED_INGEST_TOKEN_FILE")
+	if tokenPath == "" {
+		return statusBadConfiguration, errors.New("WRAPPED_INGEST_TOKEN_FILE is required")
+	}
+	token, err := os.ReadFile(tokenPath)
+	if err != nil {
+		return statusBadConfiguration, fmt.Errorf("read WRAPPED_INGEST_TOKEN_FILE: %w", err)
+	}
+	if len(bytes.TrimSpace(token)) == 0 {
+		return statusBadConfiguration, errors.New("WRAPPED_INGEST_TOKEN_FILE must contain a nonempty token")
+	}
+
 	db, err := storage.Open(path)
 	if err != nil {
 		return 1, err
