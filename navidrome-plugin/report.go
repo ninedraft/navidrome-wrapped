@@ -1,0 +1,88 @@
+package main
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/navidrome/navidrome/plugins/pdk/go/host"
+	"github.com/navidrome/navidrome/plugins/pdk/go/types"
+)
+
+type reportBody struct {
+	Timezone        string     `json:"timezone"`
+	FirstPlay       *time.Time `json:"first_play"`
+	TotalPlays      int        `json:"total_plays"`
+	UniqueTracks    int        `json:"unique_tracks"`
+	UnresolvedPlays int        `json:"unresolved_plays"`
+	MonthlyPlays    [12]int    `json:"monthly_plays"`
+	TopTracks       []ranking  `json:"top_tracks"`
+	TopArtists      []ranking  `json:"top_artists"`
+	TopAlbums       []ranking  `json:"top_albums"`
+}
+
+type ranking struct {
+	id         string
+	Name       string `json:"name"`
+	ArtistName string `json:"artist_name,omitempty"`
+	Plays      int    `json:"plays"`
+}
+
+type rankingCounts map[string]ranking
+
+func (counts rankingCounts) count(id, name, artistName string) {
+	if id == "" {
+		return
+	}
+	entry, found := counts[id]
+	if !found {
+		entry = ranking{id: id, Name: name, ArtistName: artistName}
+	}
+	entry.Plays++
+	counts[id] = entry
+}
+
+func (counts rankingCounts) top() []ranking {
+	entries := slices.SortedFunc(maps.Values(counts), func(a, b ranking) int {
+		return cmp.Or(cmp.Compare(b.Plays, a.Plays), cmp.Compare(a.id, b.id))
+	})
+	return entries[:min(20, len(entries))]
+}
+
+func aggregateReport(settings refreshSettings, scrobbles []host.ScrobbleRef, resolved map[string]*types.Track) reportBody {
+	report := reportBody{Timezone: settings.Location.String()}
+	seen := make(map[string]struct{})
+	tracks, artists, albums := make(rankingCounts), make(rankingCounts), make(rankingCounts)
+	for _, scrobble := range scrobbles {
+		if scrobble.SubmissionTime < settings.StartUnix || scrobble.SubmissionTime >= settings.EndUnix {
+			continue
+		}
+		played := time.Unix(scrobble.SubmissionTime, 0).UTC()
+		if report.FirstPlay == nil || played.Before(*report.FirstPlay) {
+			report.FirstPlay = new(played)
+		}
+		report.TotalPlays++
+		report.MonthlyPlays[played.In(settings.Location).Month()-1]++
+		seen[scrobble.MediaFileID] = struct{}{}
+
+		track := resolved[scrobble.MediaFileID]
+		if track == nil {
+			report.UnresolvedPlays++
+			continue
+		}
+		tracks.count(track.ID, track.Title, track.Artist)
+		albums.count(track.AlbumID, track.Album, track.AlbumArtist)
+		for _, participant := range track.Participants {
+			if participant.Role == "artist" {
+				artists.count(participant.ID, participant.Name, "")
+				break
+			}
+		}
+	}
+	report.UniqueTracks = len(seen)
+	report.TopTracks = tracks.top()
+	report.TopArtists = artists.top()
+	report.TopAlbums = albums.top()
+	return report
+}

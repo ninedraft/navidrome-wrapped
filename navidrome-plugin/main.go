@@ -51,7 +51,8 @@ func (wrappedPlugin) OnCallback(request scheduler.SchedulerCallbackRequest) erro
 			pdk.Log(pdk.LogWarn, err.Error())
 			continue
 		}
-		pdk.Log(pdk.LogDebug, fmt.Sprintf("Collected %d scrobbles across %d distinct media files for %q", len(scrobbles), len(tracks), user.UserName))
+		report := aggregateReport(settings, scrobbles, tracks)
+		pdk.Log(pdk.LogDebug, fmt.Sprintf("Collected %d plays across %d distinct media files for %q", report.TotalPlays, report.UniqueTracks, user.UserName))
 	}
 	return nil
 }
