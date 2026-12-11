@@ -23,7 +23,7 @@ The installed plugin has read access to library 1. Its local manifest allows
 the proxy hostname and its private IP. The configured HTTPS ingest URL ends
 in `/api/v1/reports`, and the configured token matches the service token file.
 The migrated Wrapped database passed SQLite's quick check and had zero report
-rows. The plugin is disabled pending the on-load collection check.
+rows. The plugin was disabled at this point.
 
 | Proxy check | Observed result |
 | --- | --- |
@@ -41,3 +41,25 @@ The running Nginx configuration supplies the authenticated username as
 
 `make build-plugin build-service`, `go test ./...`, and the pinned
 `golangci-lint` check passed.
+
+## On-load collection verified on 2026-12-11
+
+On Navidrome v0.65.0 (`b2debbb3`), the admin API confirmed the plugin was
+assigned only to `listener-a` and returned HTTP 200 when enabling it. The
+on-load callback uploaded through the HTTPS proxy at 21:40:37 UTC and
+received HTTP 204. Navidrome measured 74.9 ms from callback invocation to
+completion, under the 30-second preview limit.
+
+| Listener | 2026 scrobbles in Navidrome | Expected 2026 Wrapped plays | Observed 2026 Wrapped plays |
+| --- | ---: | ---: | ---: |
+| `listener-a` | 2 | 2 | 2 |
+| `listener-b` | 1 | No report | No report |
+
+The live Wrapped database contained one report row. Listener A's row had
+two unique tracks, zero unresolved plays, and `generated_at_unix`
+`1797025237336`. SQLite's quick check returned `ok`.
+
+Navidrome logged `Scheduled recurring task` with `scheduleID=nightly` and
+`cron="0 4 * * *"`. The server timezone was UTC, so the registered run time
+was 04:00 UTC. The plugin was left enabled for listener A so the saved
+snapshot is available for the private report checks.
