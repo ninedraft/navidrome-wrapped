@@ -1,0 +1,11 @@
+{
+  "name": "Navidrome Wrapped",
+  "author": "ninedraft",
+  "version": "0.1.0",
+  "description": "Yearly listening reports for Navidrome",
+  "permissions": {
+    "scheduler": {
+      "reason": "Refresh yearly listening reports on load and nightly"
+    }
+  }
+}
