@@ -53,7 +53,7 @@ func (wrappedPlugin) OnCallback(request scheduler.SchedulerCallbackRequest) erro
 			continue
 		}
 		report := aggregateReport(settings, scrobbles, tracks)
-		if err := uploadSnapshot(host.HTTPSend, settings, user.UserName, started, report); err != nil {
+		if err := uploadSnapshot(host.HTTPSend, host.SubsonicAPICallRaw, settings, user.UserName, started, report); err != nil {
 			pdk.Log(pdk.LogWarn, fmt.Sprintf("Upload Wrapped snapshot for %q (%d): %v", user.UserName, settings.Year, err))
 			continue
 		}

@@ -1,13 +1,26 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/plugins/pdk/go/host"
+)
+
+const (
+	maxUploadBytes     = 8 << 20
+	maxCoverBytes      = 1 << 20
+	coverFieldOverhead = len(`,"cover_base64":""`)
+	// CallRaw exposes the MIME type and bytes, so identify Navidrome v0.65.0's stock placeholder by its digest.
+	placeholderDigest = "273a4dbd61dfbb0a12d5d8ffe780eb7a3d4d000bc9771c5411cc70ae4dfa8a1f"
 )
 
 type snapshotUpload struct {
@@ -18,16 +31,53 @@ type snapshotUpload struct {
 	Report        reportBody `json:"report"`
 }
 
-func uploadSnapshot(send func(host.HTTPRequest) (*host.HTTPResponse, error), settings refreshSettings, username string, started time.Time, report reportBody) error {
-	body, err := json.Marshal(snapshotUpload{
+func uploadSnapshot(send func(host.HTTPRequest) (*host.HTTPResponse, error), getCover func(string) (string, []byte, error), settings refreshSettings, username string, started time.Time, report reportBody) error {
+	snapshot := snapshotUpload{
 		Username:      username,
 		SchemaVersion: 1,
 		Year:          settings.Year,
 		GeneratedAt:   started.UTC().Truncate(time.Millisecond),
 		Report:        report,
-	})
+	}
+	body, err := json.Marshal(snapshot)
 	if err != nil {
 		return fmt.Errorf("encode snapshot: %w", err)
+	}
+	if len(body) > maxUploadBytes {
+		return errors.New("snapshot without covers exceeds 8 MiB")
+	}
+
+	remaining := maxUploadBytes - len(body)
+	addCovers := func(entries []ranking, prefix string) []ranking {
+		entries = slices.Clone(entries)
+		for i := range entries {
+			if remaining < coverFieldOverhead+base64.StdEncoding.EncodedLen(1) {
+				break
+			}
+			query := url.Values{"id": {prefix + entries[i].id}, "u": {username}}
+			contentType, raw, err := getCover("getCoverArt?" + query.Encode())
+			if err != nil || len(raw) == 0 || len(raw) >= maxCoverBytes || !strings.HasPrefix(contentType, "image/") {
+				continue
+			}
+			cost := coverFieldOverhead + base64.StdEncoding.EncodedLen(len(raw))
+			if cost > remaining || (contentType == "image/webp" && fmt.Sprintf("%x", sha256.Sum256(raw)) == placeholderDigest) {
+				continue
+			}
+			entries[i].CoverBase64 = base64.StdEncoding.EncodeToString(raw)
+			remaining -= cost
+		}
+		return entries
+	}
+	snapshot.Report.TopTracks = addCovers(report.TopTracks, "mf-")
+	snapshot.Report.TopAlbums = addCovers(report.TopAlbums, "al-")
+	if remaining < maxUploadBytes-len(body) {
+		withCovers, err := json.Marshal(snapshot)
+		if err != nil {
+			return fmt.Errorf("encode snapshot with covers: %w", err)
+		}
+		if len(withCovers) <= maxUploadBytes {
+			body = withCovers
+		}
 	}
 
 	request := host.HTTPRequest{

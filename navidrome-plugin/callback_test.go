@@ -3,6 +3,8 @@ package main_test
 import (
 	"bytes"
 	"errors"
+	"image"
+	"image/png"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -44,7 +46,7 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 
 	// The native PDK stubs share these mocks across callbacks.
 	mocks := []*mock.Mock{&pdk.PDKMock.Mock, &host.SchedulerMock.Mock, &host.UsersMock.Mock,
-		&host.ScrobbleRetrieverMock.Mock, &host.MatcherMock.Mock, &host.HTTPMock.Mock}
+		&host.ScrobbleRetrieverMock.Mock, &host.MatcherMock.Mock, &host.SubsonicAPIMock.Mock, &host.HTTPMock.Mock}
 	for _, stub := range mocks {
 		t.Cleanup(func() { *stub = mock.Mock{} })
 	}
@@ -76,6 +78,14 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	}
 	plays := []host.ScrobbleRef{{MediaFileID: "track", SubmissionTime: until.Unix() - 1}}
 	song := []types.SongRef{{ID: "track"}}
+	var cover bytes.Buffer
+	if err := png.Encode(&cover, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=mf-track&u=alice").
+		Return("image/png", cover.Bytes(), nil).Once()
+	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=mf-track&u=bob").
+		Return("", nil, nil).Once()
 	for _, user := range users {
 		host.ScrobbleRetrieverMock.On("GetScrobbles", user.UserName, bounds).Return(plays, nil, nil).Once()
 		host.MatcherMock.On("MatchSongs", song, host.MatchOptions{Username: user.UserName}).
@@ -123,6 +133,19 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	alice, bob := read("alice"), read("bob")
+	aliceID, err := queries.GetListenerUUID(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rankings, err := queries.ListReportRankings(ctx, db.ListReportRankingsParams{
+		ListenerUUID: aliceID, Year: 2025, NavidromeUsername: "alice",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rankings) != 1 || len(rankings[0].CoverBlobID) == 0 {
+		t.Fatal("track cover was not stored")
+	}
 	for _, report := range [][]byte{alice, bob} {
 		if !bytes.Contains(report, []byte(`"total_plays":1`)) || !bytes.Contains(report, []byte("Last November play")) {
 			t.Fatalf("unexpected listening report: %s", report)

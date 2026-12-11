@@ -23,10 +23,11 @@ type reportBody struct {
 }
 
 type ranking struct {
-	id         string
-	Name       string `json:"name"`
-	ArtistName string `json:"artist_name,omitempty"`
-	Plays      int    `json:"plays"`
+	id          string
+	Name        string `json:"name"`
+	ArtistName  string `json:"artist_name,omitempty"`
+	Plays       int    `json:"plays"`
+	CoverBase64 string `json:"cover_base64,omitempty"`
 }
 
 type rankingCounts map[string]ranking
