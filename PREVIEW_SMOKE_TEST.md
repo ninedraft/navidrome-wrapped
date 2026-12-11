@@ -63,3 +63,22 @@ Navidrome logged `Scheduled recurring task` with `scheduleID=nightly` and
 `cron="0 4 * * *"`. The server timezone was UTC, so the registered run time
 was 04:00 UTC. The plugin was left enabled for listener A so the saved
 snapshot is available for the private report checks.
+
+## Private report routes verified on 2026-12-11
+
+On the Navidrome v0.65.0 preview, both fixture listeners authenticated to
+the trusted HTTPS proxy with their own credentials. Each requested the
+same URLs for listener A's saved 2026 report.
+
+| Route | Listener A (owner) | Listener B |
+| --- | --- | --- |
+| HTML overview | HTTP 200, `text/html` | HTTP 404 |
+| JSON download | HTTP 200, `application/json` | HTTP 404 |
+| CSV download | HTTP 200, `text/csv` | HTTP 404 |
+| Cover URL from the overview | HTTP 200, `image/jpeg` | HTTP 404 |
+
+The overview, both downloads, and SQLite agreed on two plays, two unique
+tracks, and zero unresolved plays, matching the fixture. The exports also
+agreed on all 12 monthly counts. The overview's track and album images
+shared one cover URL. Its 2,195-byte JPEG matched the stored MIME type
+and SHA-256 digest.
