@@ -6,3 +6,5 @@ sql:
     gen:
       go:
         out: internal/storage/db
+        emit_prepared_queries: true
+        initialisms: [id, uuid]

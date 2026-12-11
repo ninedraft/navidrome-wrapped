@@ -15,4 +15,6 @@ With Go 1.27.4 and Make installed, run these from the repository root.
 
 Install the pinned sqlc version with `mise install --locked`. The lockfile covers Linux and macOS on x64 and arm64.
 
-Once ingest or report reads need queries, add their annotated SQL files under `internal/storage/queries/` and run `mise exec -- sqlc generate`. sqlc reads the SQLite schema from `internal/migrator/migrations/` and writes Go code to `internal/storage/db/`.
+Edit the annotated SQL under `internal/storage/queries/` and run `mise exec -- sqlc generate`. sqlc reads the SQLite schema from `internal/migrator/migrations/` and writes Go code to `internal/storage/db/`.
+
+After applying migrations, use `db.Prepare` to prepare the report queries. Pass the authenticated Navidrome username to each read and use `WithTx` to fetch the report, months, and rankings in one read transaction.
