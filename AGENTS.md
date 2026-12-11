@@ -18,6 +18,8 @@ Run `gofmt -w` on changed Go files. Use idiomatic Go names and keep the exported
 
 Put tests beside the code in `*_test.go` files and package `*_testing`. Use the standard `testing` package and name test functions `TestXxx`. For report changes, cover the December 1 cutoff and unresolved plays. For ingest changes, verify that a retry or stale upload preserves the right snapshot. The project has no configured coverage threshold.
 
+Load $use-modern-go skill then working with go code.
+
 ## Task Tracking and Local Notes
 
 Track project work in Todoist. Read the Git-ignored `tweaks.md` when present for the project link and local development notes.
