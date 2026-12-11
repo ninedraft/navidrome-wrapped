@@ -1,0 +1,18 @@
+# Navidrome Wrapped
+
+Yearly listening reports for Navidrome v0.65.0. See the [project specification](spec.md) for the report format and deployment settings.
+
+## Build
+
+With Go 1.27.4 and Make installed, run these from the repository root.
+
+| Command | Output |
+| --- | --- |
+| `make build-plugin` | Installable plugin at `dist/navidrome-wrapped.ndp` |
+| `make build-service` | Service binary at `dist/navidrome-wrapped` |
+
+## Generate database code
+
+Install the pinned sqlc version with `mise install --locked`. The lockfile covers Linux and macOS on x64 and arm64.
+
+Once ingest or report reads need queries, add their annotated SQL files under `internal/storage/queries/` and run `mise exec -- sqlc generate`. sqlc reads the SQLite schema from `internal/migrator/migrations/` and writes Go code to `internal/storage/db/`.
