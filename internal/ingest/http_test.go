@@ -52,7 +52,11 @@ func newUploadRoute(t *testing.T) (*http.ServeMux, *sql.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { pool.Close() })
+	t.Cleanup(func() {
+		if err := pool.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	})
 	if err := migrator.Up(t.Context(), slog.New(slog.DiscardHandler), pool); err != nil {
 		t.Fatal(err)
 	}

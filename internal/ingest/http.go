@@ -35,7 +35,6 @@ func Register(mux *http.ServeMux, pool *sql.DB, token []byte) {
 		}
 
 		body := http.MaxBytesReader(w, r.Body, maxUploadBytes)
-		defer body.Close()
 		data, err := io.ReadAll(body)
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			http.Error(w, "report exceeds 8 MiB", http.StatusRequestEntityTooLarge)

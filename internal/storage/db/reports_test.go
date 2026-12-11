@@ -13,13 +13,19 @@ import (
 )
 
 func TestPreparedReportReads(t *testing.T) {
+	t.Parallel()
+
 	const listenerUUID = "32bae4ec-bd01-45e0-8d55-70fb8c7039ef"
 	ctx := t.Context()
 	pool, err := storage.Open(filepath.Join(t.TempDir(), "wrapped.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(func() {
+		if err := pool.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	})
 	if err := migrator.Up(ctx, slog.New(slog.DiscardHandler), pool); err != nil {
 		t.Fatal(err)
 	}
@@ -43,12 +49,20 @@ func TestPreparedReportReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer queries.Close()
+	t.Cleanup(func() {
+		if err := queries.Close(); err != nil {
+			t.Errorf("close prepared queries: %v", err)
+		}
+	})
 	tx, err := pool.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer func() {
+		if err := tx.Rollback(); err != nil {
+			t.Errorf("roll back read transaction: %v", err)
+		}
+	}()
 	reads := queries.WithTx(tx)
 
 	key := db.GetReportParams{ListenerUUID: listenerUUID, Year: 2026, NavidromeUsername: "SAM"}

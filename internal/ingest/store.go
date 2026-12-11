@@ -3,18 +3,23 @@ package ingest
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"uuid"
 
 	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
 )
 
-func (upload reportUpload) save(ctx context.Context, pool *sql.DB, row db.UpsertReportParams) error {
+func (upload reportUpload) save(ctx context.Context, pool *sql.DB, row db.UpsertReportParams) (err error) {
 	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin report transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			err = errors.Join(err, fmt.Errorf("roll back report transaction: %w", rollbackErr))
+		}
+	}()
 	q := db.New(tx)
 	if err := q.InsertListener(ctx, db.InsertListenerParams{
 		NavidromeUsername: upload.Username,

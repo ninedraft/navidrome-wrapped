@@ -11,6 +11,8 @@ import (
 )
 
 func TestUp(t *testing.T) {
+	t.Parallel()
+
 	ctx := t.Context()
 	logger := slog.New(slog.DiscardHandler)
 	path := filepath.Join(t.TempDir(), "wrapped #.sqlite")
@@ -18,7 +20,11 @@ func TestUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	})
 	// Each operation opens a fresh connection, including those after the migration.
 	db.SetMaxIdleConns(0)
 	if err := migrator.Up(ctx, logger, db); err != nil {
@@ -71,7 +77,11 @@ func TestUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reopened.Close()
+	t.Cleanup(func() {
+		if err := reopened.Close(); err != nil {
+			t.Errorf("close reopened storage: %v", err)
+		}
+	})
 	if err := migrator.Up(ctx, logger, reopened); err != nil {
 		t.Fatal(err)
 	}

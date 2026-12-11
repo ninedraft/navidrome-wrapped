@@ -40,7 +40,11 @@ func run() (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			slog.Error("close storage", "path", path, "error", err)
+		}
+	}()
 	if err := migrator.Up(context.Background(), slog.Default(), db); err != nil {
 		return 1, fmt.Errorf("initialize storage at %q: %w", path, err)
 	}
