@@ -1,0 +1,298 @@
+package ingest_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+	"uuid"
+
+	"github.com/ninedraft/navidrome-wrapped/internal/ingest"
+	"github.com/ninedraft/navidrome-wrapped/internal/migrator"
+	"github.com/ninedraft/navidrome-wrapped/internal/storage"
+	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
+)
+
+const validUpload = `{
+  "navidrome_username":"sam", "schema_version":1, "year":2026, "generated_at_unix":1796097600000,
+  "report":{
+    "timezone":"Asia/Nicosia", "first_play_unix":1767466800000,
+    "total_plays":4, "unique_tracks":3, "unresolved_plays":1,
+    "monthly_plays":[4,0,0,0,0,0,0,0,0,0,0,0],
+    "top_tracks":[{"name":"First","artist_name":"Artist","plays":2},{"name":"Second","plays":1}],
+    "top_artists":[{"name":"Artist","plays":3}],
+    "top_albums":[{"name":"Album","artist_name":"Artist","plays":3,"cover_base64":"AA=="}]
+  }
+}`
+
+const emptyUpload = `{
+  "navidrome_username":"SAM", "schema_version":1, "year":2026, "generated_at_unix":1796097600001,
+  "report":{
+    "timezone":"UTC", "first_play_unix":null,
+    "total_plays":0, "unique_tracks":0, "unresolved_plays":0,
+    "monthly_plays":[0,0,0,0,0,0,0,0,0,0,0,0],
+    "top_tracks":[], "top_artists":[], "top_albums":[]
+  }
+}`
+
+const authorization = "Bearer test-token"
+
+func newUploadRoute(t *testing.T) (*http.ServeMux, *sql.DB) {
+	t.Helper()
+	pool, err := storage.Open(filepath.Join(t.TempDir(), "wrapped.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pool.Close() })
+	if err := migrator.Up(t.Context(), slog.New(slog.DiscardHandler), pool); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	ingest.Register(mux, pool, []byte("test-token"))
+	return mux, pool
+}
+
+func post(ctx context.Context, route http.Handler, body, auth, mediaType string) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/reports", strings.NewReader(body))
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	if mediaType != "" {
+		req.Header.Set("Content-Type", mediaType)
+	}
+	response := httptest.NewRecorder()
+	route.ServeHTTP(response, req)
+	return response
+}
+
+func TestUploadHTTPValidation(t *testing.T) {
+	t.Parallel()
+
+	route, pool := newUploadRoute(t)
+	for _, tc := range []struct {
+		name, auth, mediaType, body string
+		status                      int
+	}{
+		{"missing authorization", "", "application/json", validUpload, http.StatusUnauthorized},
+		{"wrong token", "Bearer another-token", "application/json", validUpload, http.StatusUnauthorized},
+		{"wrong scheme", "Basic test-token", "application/json", validUpload, http.StatusUnauthorized},
+		{"missing content type", authorization, "", validUpload, http.StatusUnsupportedMediaType},
+		{"wrong content type", authorization, "text/plain", validUpload, http.StatusUnsupportedMediaType},
+		{"malformed JSON", authorization, "application/json", `{"report":`, http.StatusBadRequest},
+		{"null", authorization, "application/json", `null`, http.StatusBadRequest},
+		{"array", authorization, "application/json", `[]`, http.StatusBadRequest},
+		{"two objects", authorization, "application/json", validUpload + validUpload, http.StatusBadRequest},
+		{"trailing data", authorization, "application/json", validUpload + "!", http.StatusBadRequest},
+		{"over size limit", authorization, "application/json", validUpload + strings.Repeat(" ", (8<<20)+1-len(validUpload)), http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := post(t.Context(), route, tc.body, tc.auth, tc.mediaType)
+			if response.Code != tc.status {
+				t.Fatalf("got %d, want %d: %s", response.Code, tc.status, response.Body)
+			}
+			if tc.status == http.StatusUnauthorized && response.Header().Get("WWW-Authenticate") != "Bearer" {
+				t.Fatal("missing Bearer authentication challenge")
+			}
+		})
+	}
+	if _, err := db.New(pool).GetListenerUUID(t.Context(), "sam"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("invalid uploads changed listeners: %v", err)
+	}
+	body := validUpload + strings.Repeat(" ", (8<<20)-len(validUpload))
+	response := post(t.Context(), route, body, "bearer test-token", "application/json; charset=utf-8")
+	if response.Code != http.StatusNoContent || response.Body.Len() != 0 {
+		t.Fatalf("at size limit got %d: %s", response.Code, response.Body)
+	}
+}
+
+func TestUploadSnapshotValidation(t *testing.T) {
+	t.Parallel()
+
+	route, _ := newUploadRoute(t)
+	nicosiaWinter := time.FixedZone("EET", 2*60*60)
+	start := time.Date(2026, time.January, 1, 0, 0, 0, 0, nicosiaWinter).UnixMilli()
+	cutoff := time.Date(2026, time.December, 1, 0, 0, 0, 0, nicosiaWinter).UnixMilli()
+	for _, tc := range []struct {
+		name, old, replacement string
+		status                 int
+	}{
+		{"expected report", "", "", http.StatusNoContent},
+		{"January start", "1767466800000", strconv.FormatInt(start, 10), http.StatusNoContent},
+		{"before January start", "1767466800000", strconv.FormatInt(start-1, 10), http.StatusBadRequest},
+		{"before December cutoff", "1767466800000", strconv.FormatInt(cutoff-1, 10), http.StatusNoContent},
+		{"December cutoff", "1767466800000", strconv.FormatInt(cutoff, 10), http.StatusBadRequest},
+		{"at rounded collection start", "1796097600000", "1767466800999", http.StatusBadRequest},
+		{"unknown timezone", "Asia/Nicosia", "Time/Zone", http.StatusBadRequest},
+		{"process timezone", "Asia/Nicosia", "Local", http.StatusBadRequest},
+		{"bad schema", `"schema_version":1`, `"schema_version":2`, http.StatusBadRequest},
+		{"bad year", `"year":2026`, `"year":10000`, http.StatusBadRequest},
+		{"bad generation", "1796097600000", "253402300800000", http.StatusBadRequest},
+		{"missing generation", `"generated_at_unix":1796097600000,`, "", http.StatusBadRequest},
+		{"missing first play", `"first_play_unix":1767466800000,`, "", http.StatusBadRequest},
+		{"first play is a string", "1767466800000", `"1767466800000"`, http.StatusBadRequest},
+		{"blank username", `"sam"`, `"  "`, http.StatusBadRequest},
+		{"unknown key", `"year":2026`, `"year":2026,"listener_uuid":"id"`, http.StatusBadRequest},
+		{"duplicate key", `"year":2026`, `"year":2026,"year":2026`, http.StatusBadRequest},
+		{"missing unique tracks", `"unique_tracks":3,`, "", http.StatusBadRequest},
+		{"too many unique tracks", `"unique_tracks":3`, `"unique_tracks":5`, http.StatusBadRequest},
+		{"negative unresolved plays", `"unresolved_plays":1`, `"unresolved_plays":-1`, http.StatusBadRequest},
+		{"too many unresolved plays", `"unresolved_plays":1`, `"unresolved_plays":5`, http.StatusBadRequest},
+		{"wrong month count", "[4,0,0,0,0,0,0,0,0,0,0,0]", "[4]", http.StatusBadRequest},
+		{"wrong month total", "[4,0,0,0", "[3,0,0,0", http.StatusBadRequest},
+		{"overflowing month total", "[4,0,0,0", "[4,9223372036854775807,0,0", http.StatusBadRequest},
+		{"null month", "[4,0,0,0", "[4,null,0,0", http.StatusBadRequest},
+		{"negative month", "[4,0,0,0", "[5,-1,0,0", http.StatusBadRequest},
+		{"nonzero December", "[4,0,0,0,0,0,0,0,0,0,0,0]", "[3,0,0,0,0,0,0,0,0,0,0,1]", http.StatusBadRequest},
+		{"unresolved plays in ranking", `"unresolved_plays":1`, `"unresolved_plays":2`, http.StatusBadRequest},
+		{"ascending ranks", `"plays":2},{"name":"Second","plays":1`, `"plays":1},{"name":"Second","plays":2`, http.StatusBadRequest},
+		{"zero plays in entry", `"name":"Second","plays":1`, `"name":"Second","plays":0`, http.StatusBadRequest},
+		{"missing entry name", `"name":"Second",`, "", http.StatusBadRequest},
+		{"null ranking entry", `{"name":"Second","plays":1}`, "null", http.StatusBadRequest},
+		{"null ranking", `[{"name":"Artist","plays":3}]`, "null", http.StatusBadRequest},
+		{"too many entries", `{"name":"Artist","plays":3}`, strings.Repeat(`{"name":"Artist","plays":1},`, 20) + `{"name":"Artist","plays":1}`, http.StatusBadRequest},
+		{"artist credit on artist", `"name":"Artist","plays":3`, `"name":"Artist","artist_name":"Artist","plays":3`, http.StatusBadRequest},
+		{"cover on artist", `"name":"Artist","plays":3`, `"name":"Artist","cover_base64":"AA==","plays":3`, http.StatusBadRequest},
+		{"null artist credit", `"artist_name":"Artist"`, `"artist_name":null`, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !strings.Contains(validUpload, tc.old) {
+				t.Fatalf("fixture does not contain %q", tc.old)
+			}
+			body := strings.Replace(validUpload, tc.old, tc.replacement, 1)
+			response := post(t.Context(), route, body, authorization, "application/json")
+			if response.Code != tc.status {
+				t.Fatalf("got %d, want %d: %s", response.Code, tc.status, response.Body)
+			}
+		})
+	}
+}
+
+type snapshot struct {
+	report   db.Report
+	months   []db.ReportMonth
+	rankings []db.ReportRanking
+}
+
+func readSnapshot(t *testing.T, q *db.Queries, year int64) snapshot {
+	t.Helper()
+	ctx := t.Context()
+	id, err := q.GetListenerUUID(ctx, "sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := db.GetReportParams{ListenerUUID: id, Year: year, NavidromeUsername: "sam"}
+	report, err := q.GetReport(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	months, err := q.ListReportMonths(ctx, db.ListReportMonthsParams(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rankings, err := q.ListReportRankings(ctx, db.ListReportRankingsParams(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snapshot{report: report, months: months, rankings: rankings}
+}
+
+func TestUploadSnapshotReplacement(t *testing.T) {
+	route, pool := newUploadRoute(t)
+	q := db.New(pool)
+	checkUpload := func(body string, status int) {
+		t.Helper()
+		response := post(t.Context(), route, body, authorization, "application/json")
+		if response.Code != status {
+			t.Fatalf("got %d, want %d: %s", response.Code, status, response.Body)
+		}
+	}
+	checkUpload(validUpload, http.StatusNoContent)
+	initial := readSnapshot(t, q, 2026)
+	id := initial.report.ListenerUUID
+	if _, err := uuid.Parse(id); err != nil || len(id) != 36 || id[14] != '4' {
+		t.Fatalf("listener UUID = %q, want UUIDv4", id)
+	}
+	if report := initial.report; report.GeneratedAtUnix != 1796097600000 || report.TotalPlays != 4 ||
+		report.UnresolvedPlays != 1 || report.FirstPlayUnix != (sql.NullInt64{Int64: 1767466800000, Valid: true}) {
+		t.Fatalf("unexpected initial report: %+v", report)
+	}
+	if len(initial.months) != 12 || initial.months[0].Plays != 4 || initial.months[11].Plays != 0 {
+		t.Fatalf("unexpected initial months: %+v", initial.months)
+	}
+	if r := initial.rankings; len(r) != 4 || r[2].Name != "First" || r[2].Rank != 1 || r[2].ArtistName.String != "Artist" ||
+		r[3].Name != "Second" || r[3].Rank != 2 || r[3].ArtistName.Valid {
+		t.Fatalf("unexpected initial rankings: %+v", r)
+	}
+
+	checkUpload(validUpload, http.StatusNoContent)
+	checkUpload(strings.Replace(emptyUpload, "1796097600001", "1796097600000", 1), http.StatusNoContent)
+	checkUpload(strings.Replace(emptyUpload, "1796097600001", "1796097599999", 1), http.StatusNoContent)
+	if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, initial) {
+		t.Fatalf("retry or stale upload changed the snapshot: %+v", got)
+	}
+
+	if _, err := pool.ExecContext(t.Context(), `CREATE TRIGGER fail_ranking BEFORE INSERT ON report_rankings
+		BEGIN SELECT RAISE(ABORT, 'forced write failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	failed := strings.Replace(validUpload, "1796097600000", "1796097600002", 1)
+	checkUpload(failed, http.StatusInternalServerError)
+	if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, initial) {
+		t.Fatalf("failed replacement changed the snapshot: %+v", got)
+	}
+	checkUpload(strings.Replace(failed, `"sam"`, `"new-listener"`, 1), http.StatusInternalServerError)
+	if _, err := q.GetListenerUUID(t.Context(), "new-listener"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("failed new upload left a listener row: %v", err)
+	}
+	if _, err := pool.ExecContext(t.Context(), "DROP TRIGGER fail_ranking"); err != nil {
+		t.Fatal(err)
+	}
+
+	checkUpload(emptyUpload, http.StatusNoContent)
+	checkUpload(validUpload, http.StatusNoContent)
+	checkUpload(strings.Replace(emptyUpload, `"year":2026`, `"year":2025`, 1), http.StatusNoContent)
+	latest := readSnapshot(t, q, 2026)
+	if report := latest.report; report.ListenerUUID != id || report.GeneratedAtUnix != 1796097600001 ||
+		report.TotalPlays != 0 || report.FirstPlayUnix.Valid || report.Timezone != "UTC" {
+		t.Fatalf("unexpected replacement report: %+v", report)
+	}
+	if len(latest.months) != 12 || len(latest.rankings) != 0 {
+		t.Fatalf("unexpected replacement children: %+v", latest)
+	}
+	for i, month := range latest.months {
+		if month.Plays != 0 || month.Month != int64(i+1) {
+			t.Fatalf("unexpected replacement month: %+v", month)
+		}
+	}
+	if other := readSnapshot(t, q, 2025).report; other.ListenerUUID != id {
+		t.Fatalf("listener UUID for 2025 = %s, want %s", other.ListenerUUID, id)
+	}
+}
+
+func TestConcurrentUploadsKeepNewestSnapshot(t *testing.T) {
+	route, pool := newUploadRoute(t)
+	ctx := t.Context()
+	var wg sync.WaitGroup
+	for _, body := range []string{validUpload, emptyUpload} {
+		wg.Go(func() {
+			response := post(ctx, route, body, authorization, "application/json")
+			if response.Code != http.StatusNoContent {
+				t.Errorf("got %d, want 204: %s", response.Code, response.Body)
+			}
+		})
+	}
+	wg.Wait()
+	latest := readSnapshot(t, db.New(pool), 2026)
+	if latest.report.GeneratedAtUnix != 1796097600001 || latest.report.TotalPlays != 0 || len(latest.rankings) != 0 {
+		t.Fatalf("concurrent uploads left the wrong snapshot: %+v", latest)
+	}
+}

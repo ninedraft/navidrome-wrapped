@@ -24,11 +24,29 @@ func New(db DBTX) *Queries {
 func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	q := Queries{db: db}
 	var err error
+	if q.deleteReportMonthsStmt, err = db.PrepareContext(ctx, deleteReportMonths); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteReportMonths: %w", err)
+	}
+	if q.deleteReportRankingsStmt, err = db.PrepareContext(ctx, deleteReportRankings); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteReportRankings: %w", err)
+	}
+	if q.getListenerUUIDStmt, err = db.PrepareContext(ctx, getListenerUUID); err != nil {
+		return nil, fmt.Errorf("error preparing query GetListenerUUID: %w", err)
+	}
 	if q.getReportStmt, err = db.PrepareContext(ctx, getReport); err != nil {
 		return nil, fmt.Errorf("error preparing query GetReport: %w", err)
 	}
 	if q.getReportCoverStmt, err = db.PrepareContext(ctx, getReportCover); err != nil {
 		return nil, fmt.Errorf("error preparing query GetReportCover: %w", err)
+	}
+	if q.insertListenerStmt, err = db.PrepareContext(ctx, insertListener); err != nil {
+		return nil, fmt.Errorf("error preparing query InsertListener: %w", err)
+	}
+	if q.insertReportMonthStmt, err = db.PrepareContext(ctx, insertReportMonth); err != nil {
+		return nil, fmt.Errorf("error preparing query InsertReportMonth: %w", err)
+	}
+	if q.insertReportRankingStmt, err = db.PrepareContext(ctx, insertReportRanking); err != nil {
+		return nil, fmt.Errorf("error preparing query InsertReportRanking: %w", err)
 	}
 	if q.listReportMonthsStmt, err = db.PrepareContext(ctx, listReportMonths); err != nil {
 		return nil, fmt.Errorf("error preparing query ListReportMonths: %w", err)
@@ -36,11 +54,29 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listReportRankingsStmt, err = db.PrepareContext(ctx, listReportRankings); err != nil {
 		return nil, fmt.Errorf("error preparing query ListReportRankings: %w", err)
 	}
+	if q.upsertReportStmt, err = db.PrepareContext(ctx, upsertReport); err != nil {
+		return nil, fmt.Errorf("error preparing query UpsertReport: %w", err)
+	}
 	return &q, nil
 }
 
 func (q *Queries) Close() error {
 	var err error
+	if q.deleteReportMonthsStmt != nil {
+		if cerr := q.deleteReportMonthsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteReportMonthsStmt: %w", cerr)
+		}
+	}
+	if q.deleteReportRankingsStmt != nil {
+		if cerr := q.deleteReportRankingsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteReportRankingsStmt: %w", cerr)
+		}
+	}
+	if q.getListenerUUIDStmt != nil {
+		if cerr := q.getListenerUUIDStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getListenerUUIDStmt: %w", cerr)
+		}
+	}
 	if q.getReportStmt != nil {
 		if cerr := q.getReportStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getReportStmt: %w", cerr)
@@ -51,6 +87,21 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getReportCoverStmt: %w", cerr)
 		}
 	}
+	if q.insertListenerStmt != nil {
+		if cerr := q.insertListenerStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing insertListenerStmt: %w", cerr)
+		}
+	}
+	if q.insertReportMonthStmt != nil {
+		if cerr := q.insertReportMonthStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing insertReportMonthStmt: %w", cerr)
+		}
+	}
+	if q.insertReportRankingStmt != nil {
+		if cerr := q.insertReportRankingStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing insertReportRankingStmt: %w", cerr)
+		}
+	}
 	if q.listReportMonthsStmt != nil {
 		if cerr := q.listReportMonthsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listReportMonthsStmt: %w", cerr)
@@ -59,6 +110,11 @@ func (q *Queries) Close() error {
 	if q.listReportRankingsStmt != nil {
 		if cerr := q.listReportRankingsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listReportRankingsStmt: %w", cerr)
+		}
+	}
+	if q.upsertReportStmt != nil {
+		if cerr := q.upsertReportStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing upsertReportStmt: %w", cerr)
 		}
 	}
 	return err
@@ -98,21 +154,35 @@ func (q *Queries) queryRow(ctx context.Context, stmt *sql.Stmt, query string, ar
 }
 
 type Queries struct {
-	db                     DBTX
-	tx                     *sql.Tx
-	getReportStmt          *sql.Stmt
-	getReportCoverStmt     *sql.Stmt
-	listReportMonthsStmt   *sql.Stmt
-	listReportRankingsStmt *sql.Stmt
+	db                       DBTX
+	tx                       *sql.Tx
+	deleteReportMonthsStmt   *sql.Stmt
+	deleteReportRankingsStmt *sql.Stmt
+	getListenerUUIDStmt      *sql.Stmt
+	getReportStmt            *sql.Stmt
+	getReportCoverStmt       *sql.Stmt
+	insertListenerStmt       *sql.Stmt
+	insertReportMonthStmt    *sql.Stmt
+	insertReportRankingStmt  *sql.Stmt
+	listReportMonthsStmt     *sql.Stmt
+	listReportRankingsStmt   *sql.Stmt
+	upsertReportStmt         *sql.Stmt
 }
 
 func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 	return &Queries{
-		db:                     tx,
-		tx:                     tx,
-		getReportStmt:          q.getReportStmt,
-		getReportCoverStmt:     q.getReportCoverStmt,
-		listReportMonthsStmt:   q.listReportMonthsStmt,
-		listReportRankingsStmt: q.listReportRankingsStmt,
+		db:                       tx,
+		tx:                       tx,
+		deleteReportMonthsStmt:   q.deleteReportMonthsStmt,
+		deleteReportRankingsStmt: q.deleteReportRankingsStmt,
+		getListenerUUIDStmt:      q.getListenerUUIDStmt,
+		getReportStmt:            q.getReportStmt,
+		getReportCoverStmt:       q.getReportCoverStmt,
+		insertListenerStmt:       q.insertListenerStmt,
+		insertReportMonthStmt:    q.insertReportMonthStmt,
+		insertReportRankingStmt:  q.insertReportRankingStmt,
+		listReportMonthsStmt:     q.listReportMonthsStmt,
+		listReportRankingsStmt:   q.listReportRankingsStmt,
+		upsertReportStmt:         q.upsertReportStmt,
 	}
 }

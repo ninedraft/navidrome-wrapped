@@ -11,6 +11,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/ninedraft/navidrome-wrapped/internal/ingest"
 	"github.com/ninedraft/navidrome-wrapped/internal/migrator"
 	"github.com/ninedraft/navidrome-wrapped/internal/storage"
 )
@@ -30,7 +31,8 @@ func run() (int, error) {
 	if err != nil {
 		return statusBadConfiguration, fmt.Errorf("read WRAPPED_INGEST_TOKEN_FILE: %w", err)
 	}
-	if len(bytes.TrimSpace(token)) == 0 {
+	token = bytes.TrimSpace(token)
+	if len(token) == 0 {
 		return statusBadConfiguration, errors.New("WRAPPED_INGEST_TOKEN_FILE must contain a nonempty token")
 	}
 
@@ -43,9 +45,11 @@ func run() (int, error) {
 		return 1, fmt.Errorf("initialize storage at %q: %w", path, err)
 	}
 
+	mux := http.NewServeMux()
+	ingest.Register(mux, db, token)
 	server := http.Server{
 		Addr:              cmp.Or(os.Getenv("WRAPPED_ADDR"), "127.0.0.1:8080"),
-		Handler:           http.NewServeMux(),
+		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	if err := server.ListenAndServe(); err != nil {

@@ -20,7 +20,7 @@ func Open(path string) (*sql.DB, error) {
 		Scheme:   "file",
 		OmitHost: true,
 		Path:     filepath.ToSlash(absolute),
-		RawQuery: "_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)",
+		RawQuery: "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)",
 	}
 	db, err := driver.Open(dsn.String(), uuid.Register)
 	if err != nil {
