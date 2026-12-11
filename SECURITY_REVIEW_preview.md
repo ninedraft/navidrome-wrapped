@@ -1,0 +1,69 @@
+# Navidrome Wrapped preview security review
+
+Reviewed `dcdf25b` on December 11, 2026. Scope covered the Wrapped service, its SQLite snapshot and cover storage, and the plugin targeting Navidrome v0.65.0. The review used source inspection, the existing HTTP and plugin tests with synthetic listeners and temporary databases, lint, and host and WASI dependency scans.
+
+The service relies on the proxy to establish listener identity. Local tests passed for report ownership, including shared covers, and for ingest authentication and transactional replacement. Preview deployment verification remains open because the checkout has no proxy configuration and no Navidrome v0.65.0 preview or proxy was found in the local environment.
+
+## Findings
+
+| ID | Severity | Confidence | Finding |
+| --- | --- | --- | --- |
+| WR-1 | High if the boundary is misconfigured | High for the code behavior | Direct backend access or a proxy that preserves caller-supplied identity compromises report privacy. Live exposure is unverified. |
+| WR-2 | Low | High | A valid ingest request with a far-future generation time can suppress later legitimate refreshes. |
+| WR-3 | Low | High for the affected code path | Authenticated ingest uses the affected media-type parser in Go 1.27.4. |
+| WR-4 | Low if the proxy streams uploads without deadlines | High for the backend configuration | The backend bounds upload size and header read time. It relies on deployment controls to bound body read time. |
+
+### WR-1. Report identity depends on proxy isolation
+
+The report routes derive the username from `Remote-User` and match it with the requested report UUID and year. The service defaults to `127.0.0.1:8080` and accepts a configurable bind address. It has no separate authentication of the proxy connection. A client able to supply the trusted identity to the backend could read that listener’s report, downloads, and covers once it has the report URL. See [report identity handling](internal/reports/http.go#L40), [ownership queries](internal/storage/queries/reports.sql#L1), and [backend bind configuration](cmd/navidrome-wrapped/main.go#L64).
+
+Keep the backend on a proxy-only listener or network. Configure the proxy to overwrite `Remote-User` with the authenticated Navidrome username on every report route and to strip it from ingest. Verify the backend remains inaccessible from outside that boundary before enabling preview access. [Deployment contract](spec.md#deployment)
+
+### WR-2. Future timestamps can indefinitely suppress newer collections
+
+Ingest accepts a client-supplied generation timestamp through year 9999. SQLite replaces a snapshot only when the submitted timestamp strictly exceeds the stored one. A misconfigured uploader clock, or misuse of a valid ingest token, can cause ordinary refreshes for that listener and year to receive `204` while leaving the future-dated snapshot in place. See [timestamp validation](internal/ingest/payload.go#L78) and [snapshot upsert](internal/storage/queries/ingest.sql#L9).
+
+Reject timestamps beyond a small documented clock-skew allowance relative to server time. Preserve timestamp ordering for legitimate retries and historical backfills.
+
+### WR-3. Media-type parsing uses an affected Go standard library version
+
+The ingest handler calls `mime.ParseMediaType` on the request `Content-Type` after checking the bearer token. The Go 1.27.4 parser allocates maps for continuation parameters in the path addressed by GO-2026-7037. The scanner classifies the advisory as an imported-package result because the advisory’s listed symbols cover HTTP, multipart, and proxy callers. Source inspection confirms the service calls the parser directly. The token requirement and HTTP header limit constrain exposure. See [ingest request validation](internal/ingest/http.go#L21) and the [Go advisory](https://vuln.go.dev/ID/GO-2026-7037.json).
+
+Update the Go pin to 1.27.5 or later, rebuild the release artifacts, and rerun the scans.
+
+### WR-4. Body read time depends on proxy configuration
+
+The HTTP server sets `ReadHeaderTimeout`. The ingest handler caps the bytes read and reads the whole authorized body before decoding. If the deployed proxy forwards bodies as they arrive and supplies no body deadline, slow authorized uploads can hold backend connections and goroutines open. See [HTTP server configuration](cmd/navidrome-wrapped/main.go#L67) and [ingest body read](internal/ingest/http.go#L21).
+
+Configure a request-body deadline at the proxy or set a backend read timeout that accommodates legitimate 8 MiB uploads.
+
+## Verified locally
+
+| Area | Evidence |
+| --- | --- |
+| Private reports | `TestPrivateReports` returned `200` for owner HTML, JSON, CSV, and PNG cover requests. It returned `404` for another listener’s report URLs and rejected cross-listener access in both directions when two reports referenced one deduplicated cover. Missing and duplicate identity headers returned `401`. Report responses carried `Cache-Control: private, no-store`. [Tests](internal/reports/http_test.go#L97) |
+| Ingest | `TestUploadHTTPValidation` returned `401` for missing or invalid bearer credentials, `413` for an upload one byte over 8 MiB, and `204` at 8 MiB for valid JSON. `TestUploadSnapshotReplacement`, `TestConcurrentUploadsKeepNewestSnapshot`, and `TestUploadCoverReplacement` verified idempotence, stale upload handling, transactional rollback on a forced write failure, concurrent ordering, and cover reference preservation. [Tests](internal/ingest/http_test.go#L88) |
+| Cover normalization | Source checks base64 and byte limits, then format and dimensions with `DecodeConfig` before decoding pixels. The service re-encodes accepted JPEG, PNG, and static WebP, with WebP normalized to PNG. Tests cover resizing, removal of trailing bytes, omission of invalid covers, and successful report commits when covers are omitted. [Normalizer](internal/ingest/cover.go#L25) · [Go image guidance](https://pkg.go.dev/image#hdr-Security_Considerations) |
+| Plugin scope | The callback enumerates assigned listeners and uses each listener for scrobble retrieval, Matcher, and cover calls. The manifest declares user and library access. Navidrome applies the configured user and library grants. The plugin requires HTTPS and disables redirects. With `requiredHosts` omitted, the manifest permits public addresses without pinning a specific host. A private deployment needs an explicit hostname and IP or CIDR grant. [Callback](navidrome-plugin/main.go#L39) · [Upload](navidrome-plugin/upload.go#L51) · [Manifest](navidrome-plugin/manifest.json#L32) · [Navidrome v0.65.0 plugin API](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md) |
+| Credentials | The service compares token hashes in constant time and emits a generic authentication error. The plugin retry test puts a sentinel token in mock host errors and response bodies and checks that the returned error excludes it. The callback logs the sanitized error. [Service check](internal/ingest/http.go#L18) · [Plugin test](navidrome-plugin/upload_test.go#L54) |
+
+## Tooling and advisory triage
+
+Go `go1.27.4 darwin/arm64`, `govulncheck v1.7.0` with the Go vulnerability database updated at `2026-12-10 21:46:02 UTC`, and `golangci-lint 2.16.0` via `mise 2026.12.0`.
+
+| Command | Result |
+| --- | --- |
+| `go test -race -timeout=90s ./internal/ingest ./internal/reports` | Passed. |
+| `go test -race -count=1 -timeout=90s -v ./internal/ingest ./internal/reports ./navidrome-plugin` | Passed. The plugin callback test uses the real ingest and report handlers with a mocked Navidrome host. |
+| `go test ./...` | Passed. |
+| `mise install --locked golangci-lint` and `mise exec -- golangci-lint run ./...` | Passed with temporary mise cache, data, and state directories after the default lock path was denied. Zero lint issues. |
+| `govulncheck ./...` and `govulncheck -show verbose ./...` | Exit 3. Two symbol-level alerts and four package-level alerts on the host. |
+| `GOOS=wasip1 GOARCH=wasm govulncheck ./navidrome-plugin` | Exit 0. No symbol-level alerts and six package-level alerts. |
+
+- **GO-2026-7038** applies when legacy JSON error semantics are enabled. Wrapped’s ingest uses default v2 error semantics and adds `RejectUnknownMembers`. The local production paths reviewed contain no legacy JSON decode option. The scanner also showed encoding paths, outside the advisory’s decoding condition. [Go advisory](https://vuln.go.dev/ID/GO-2026-7038.json)
+- **GO-2026-7052** requires trailers forwarded from an untrusted backend by a reverse proxy. Wrapped’s service uses an HTTP mux and serves its own responses. Applicability to the external preview proxy remains unverified. [Go advisory](https://vuln.go.dev/ID/GO-2026-7052.json)
+- The other host package-level alerts were GO-2026-7051, GO-2026-7049, and GO-2026-7039. The scanner did not identify affected calls for those advisories. GO-2026-7037 is covered in WR-3. [Go vulnerability management](https://go.dev/doc/security/vuln/)
+
+## Preview checks still open
+
+Verify the actual proxy’s identity rewrite on HTML, JSON, CSV, and shared-cover routes with two authenticated test accounts. Verify backend isolation, ingest identity stripping, bearer forwarding and redaction, the request size and time limits, and the proxy and Navidrome logs. On the Navidrome v0.65.0 instance, confirm effective listener and library assignments, resolved-host restrictions, and credential redaction in host errors. The local tests cover the application behavior behind that boundary.
