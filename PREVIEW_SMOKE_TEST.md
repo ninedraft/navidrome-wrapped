@@ -82,3 +82,30 @@ tracks, and zero unresolved plays, matching the fixture. The exports also
 agreed on all 12 monthly counts. The overview's track and album images
 shared one cover URL. Its 2,195-byte JPEG matched the stored MIME type
 and SHA-256 digest.
+
+## Past-year backfill and opt-out verified on 2026-12-11
+
+On Navidrome v0.65.0 (`b2debbb3`), I disabled the plugin, set
+`report_year` to 2025, and re-enabled it for Listener A. The 61 ms on-load
+callback selected 2025 and received HTTP 204 from ingest. The new report
+matched the one-play fixture. The existing 2026 report kept its original
+generation timestamp and two plays.
+
+I disabled the plugin again, cleared `report_year`, and switched the
+assignment from Listener A to Listener B. Navidrome requires at least one
+assigned user to enable this plugin. The next on-load callback selected 2026,
+finished in 44.6 ms, and received HTTP 204. SQLite contained a new 2026 report
+for Listener B with one play, one unique track, and zero unresolved plays.
+
+Listener A's SQLite rows had these values both before and after the
+post-opt-out refresh.
+
+| Report year | Expected plays | Stored plays | Unique tracks | Unresolved plays | `generated_at_unix` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2025 | 1 | 1 | 1 | 0 | 1797025896989 |
+| 2026 | 2 | 2 | 2 | 0 | 1797025237336 |
+
+After opt-out, both HTML reports and both JSON downloads returned HTTP 200
+for Listener A through the trusted HTTPS proxy. Each JSON download matched
+its pre-opt-out copy byte for byte. SQLite's quick check returned `ok`.
+The preview remains enabled for Listener B with the year override cleared.
