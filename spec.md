@@ -4,10 +4,17 @@ Yearly listening reports for Navidrome v0.65.0. A Go WASM plugin builds reports.
 
 ## Collection
 
-- Read existing history with `ScrobbleRetriever` for listeners assigned to the plugin who opt in to publishing. Navidrome must have scrobble history enabled. History can predate the plugin and can be incomplete.
-- Count plays from January 1 up to, but excluding, December 1 in the configured report timezone. Resolve distinct track IDs with `Matcher`, scoped to the listener. Include unresolved plays in totals.
+- In the preview, the admin records opt-in through Navidrome's per-user plugin assignments. Read each assigned listener's history with `ScrobbleRetriever`. Navidrome must have scrobble history enabled. History can predate the plugin and can be incomplete. [Navidrome Users API](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#users)
+- Count plays from January 1 up to, but excluding, December 1 in the configured report timezone. Resolve distinct media file IDs with `Matcher`, scoped to the listener.
 - Publish only after fetching every history page successfully. A failed fetch leaves the last stored snapshot available. A successful scan with zero plays can publish an empty report.
-- Refresh on plugin load and nightly at 04:00 server time. The first successful refresh at or after the December 1 cutoff covers the full window. For an on-demand refresh, an admin can disable and re-enable the plugin. Refresh the current year by default. Regenerate past years only on request, using the same cutoff.
+- Refresh on plugin load and nightly at 04:00 server time. Select the current year in the report timezone by default. The first successful refresh at or after the December 1 cutoff covers the full window.
+- Disable and re-enable the plugin to refresh on demand. To regenerate a past year, set the optional `report_year` before re-enabling, then clear it after the backfill. The override applies to the on-load refresh. Nightly runs use the current year.
+
+### Counting
+
+- Count one play per recorded scrobble. Use the report timezone for monthly counts and the earliest counted scrobble for `first_play_unix`.
+- Count distinct scrobbled media file IDs in `unique_tracks`, including unresolved IDs. Scrobbles with unresolved IDs count toward `total_plays`, `monthly_plays`, and `unresolved_plays`. Rankings use resolved tracks.
+- Group rankings by Navidrome track, album, or artist ID. Credit each play to the first track participant with role `artist`. A play contributes to a ranking when the corresponding ID is available. Sort by descending plays, then ascending ID.
 
 ## Listener identity
 
@@ -19,7 +26,7 @@ If a supported Navidrome API exposes the stable account ID, the plugin can send 
 
 ### Report access and deletion
 
-In the first preview, listeners open reports through direct links. Opting out stops future refreshes and retains existing snapshots.
+In the first preview, the admin browses SQLite directly. Find the Wrapped UUID by username in `listeners` and its available years in `reports`, then share the direct report links. Removing the plugin assignment stops future refreshes and retains existing snapshots.
 
 When the service handles listener authentication, add a `/wrapped` index of the signed-in listener's report years and let listeners delete their own snapshots.
 
