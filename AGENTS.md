@@ -16,6 +16,8 @@
 
 Run `gofmt -w` on changed Go files. Use idiomatic Go names and keep the exported callback signatures aligned with the Navidrome PDK. Wrap errors with `%w` and enough context to identify the failed operation.
 
+Install the pinned linter with `mise install --locked golangci-lint`. After each task, run `mise exec -- golangci-lint run ./...` from the repository root and fix any reported issues.
+
 Put tests beside the code in `*_test.go` files and package `*_testing`. Use the standard `testing` package and name test functions `TestXxx`. If tests can run independently - use `t.Parallel()`. Use `synctest` package if test run include waiting on timers.
 
 For report changes, cover the December 1 cutoff and unresolved plays. For ingest changes, verify that a retry or stale upload preserves the right snapshot. The project has no configured coverage threshold. 
