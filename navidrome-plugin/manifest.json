@@ -30,6 +30,9 @@
     }
   },
   "permissions": {
+    "http": {
+      "reason": "Upload yearly reports to the configured HTTPS ingest endpoint"
+    },
     "scheduler": {
       "reason": "Refresh yearly listening reports on load and nightly"
     },

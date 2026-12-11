@@ -31,7 +31,8 @@ func (wrappedPlugin) OnInit() error {
 }
 
 func (wrappedPlugin) OnCallback(request scheduler.SchedulerCallbackRequest) error {
-	settings, err := resolveRefresh(pdk.GetConfig, request.ScheduleID, time.Now())
+	started := time.Now()
+	settings, err := resolveRefresh(pdk.GetConfig, request.ScheduleID, started)
 	if err != nil {
 		return fmt.Errorf("resolve Wrapped refresh settings: %w", err)
 	}
@@ -52,7 +53,11 @@ func (wrappedPlugin) OnCallback(request scheduler.SchedulerCallbackRequest) erro
 			continue
 		}
 		report := aggregateReport(settings, scrobbles, tracks)
-		pdk.Log(pdk.LogDebug, fmt.Sprintf("Collected %d plays across %d distinct media files for %q", report.TotalPlays, report.UniqueTracks, user.UserName))
+		if err := uploadSnapshot(host.HTTPSend, settings, user.UserName, started, report); err != nil {
+			pdk.Log(pdk.LogWarn, fmt.Sprintf("Upload Wrapped snapshot for %q (%d): %v", user.UserName, settings.Year, err))
+			continue
+		}
+		pdk.Log(pdk.LogDebug, fmt.Sprintf("Uploaded %d plays across %d distinct media files for %q", report.TotalPlays, report.UniqueTracks, user.UserName))
 	}
 	return nil
 }

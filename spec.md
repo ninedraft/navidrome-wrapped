@@ -225,7 +225,7 @@ Use the raw SHA-256 digest of the re-encoded bytes as `blobs.id` and derive `mim
 
 ## Deployment
 
-In Navidrome's plugin settings, set `ingest_url` to the full HTTPS upload URL and `ingest_token` to the shared bearer token. Set `report_timezone` to an IANA timezone name, with `UTC` as the default. Set `report_year` only for an on-load backfill. Authorize the upload host in the plugin's HTTP permissions. If it resolves to a private address, include the IP or CIDR in the allowlist. [Navidrome plugin HTTP permissions](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#http)
+In Navidrome's plugin settings, set `ingest_url` to the full HTTPS upload URL and `ingest_token` to the shared bearer token. Set `report_timezone` to an IANA timezone name, with `UTC` as the default. Set `report_year` only for an on-load backfill. The default package permits public HTTPS endpoints. For a private deployment, set `permissions.http.requiredHosts` in `navidrome-plugin/manifest.json` before building. List the URL hostname and the private IP or CIDR it resolves to, for example `["wrapped.example.com", "192.168.1.10"]`. [Navidrome plugin HTTP permissions](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#http)
 
 Set `WRAPPED_ADDR` for the service listener (default `127.0.0.1:8080`) and `WRAPPED_DB_PATH` for the writable SQLite file. Set `WRAPPED_INGEST_TOKEN_FILE` to the path of a readable file containing the same token on a single line. The service requires a nonempty token at startup. Keep the listener reachable only by the trusted proxy.
 
