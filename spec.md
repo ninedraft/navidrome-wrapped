@@ -5,10 +5,13 @@ Yearly listening reports for Navidrome v0.65.0. A Go WASM plugin builds reports.
 ## Collection
 
 - In the preview, the admin records opt-in through Navidrome's per-user plugin assignments. Read each assigned listener's history with `ScrobbleRetriever`. Navidrome must have scrobble history enabled. History can predate the plugin and can be incomplete. [Navidrome Users API](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#users)
-- Count plays from January 1 up to, but excluding, December 1 in the configured report timezone. Resolve distinct media file IDs with `Matcher`, scoped to the listener.
-- Publish only after fetching every history page successfully. A failed fetch leaves the last stored snapshot available. A successful scan with zero plays can publish an empty report.
+- Count plays from January 1 at midnight through an exclusive end. Use the earlier of December 1 at midnight and collection start rounded down to a whole second. Use the report timezone for calendar boundaries and convert the exclusive end to the retriever's inclusive Unix-second bound.
+- Resolve distinct media file IDs with `Matcher`, scoped to the listener. A successful lookup with no matching track counts as unresolved. Publish after all history pages and metadata lookups succeed, even if the scan finds zero plays. On a fetch or lookup error, keep that listener's last snapshot and continue with the other listeners.
 - Refresh on plugin load and nightly at 04:00 server time. Select the current year in the report timezone by default. The first successful refresh at or after the December 1 cutoff covers the full window.
 - Disable and re-enable the plugin to refresh on demand. To regenerate a past year, set the optional `report_year` before re-enabling, then clear it after the backfill. The override applies to the on-load refresh. Nightly runs use the current year.
+- In the preview, process listeners sequentially in the scheduler callback. If it hits Navidrome's 30-second limit, unfinished listeners wait for the next refresh. [Navidrome plugin call limits](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#task)
+
+After the preview, move refreshes to Navidrome's SQLite-backed task queue. Enqueue one job per listener and year, with only the username and year in its payload. Run one worker and recheck opt-in before collecting. [Navidrome task queue](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#task)
 
 ### Counting
 
@@ -36,11 +39,15 @@ All API routes use the `/api/v1` prefix.
 
 ### Ingest
 
-The plugin sends one `application/json` request per listener and year to `POST /api/v1/reports` with its bearer token. The service resolves the Wrapped UUID from `navidrome_username`.
+The plugin sends one `application/json` request per listener and year to `POST /api/v1/reports` with its bearer token. Use the [JSON export shape](#export), replacing `listener_uuid` with a nonempty `navidrome_username` and allowing optional `cover_base64` on track and album entries. The service resolves the Wrapped UUID and applies the [snapshot validation rules](#storage) before writing.
 
-Set `generated_at_unix` in Unix milliseconds when collection starts. On a timeout or temporary server failure, retry once with the same body, then leave further attempts to the next refresh. Return `204 No Content` after committing a new snapshot or ignoring a valid request with an equal or older generation timestamp.
+Set `generated_at_unix` in Unix milliseconds when collection starts. Retry once with the same body after a transport error or `5xx` response. Leave further attempts to the next refresh.
 
-- Limit the JSON request body to 8 MiB with `http.MaxBytesReader` before decoding. Require one JSON object followed by EOF. Return `413` if reading exceeds the limit. [Go HTTP docs](https://pkg.go.dev/net/http#MaxBytesReader)
+- `204` for a committed snapshot or a valid upload with an equal or older generation timestamp.
+- `400` for malformed JSON or invalid report data. Require one JSON object followed by EOF.
+- `401` for a missing or invalid bearer token.
+- `413` if reading exceeds 8 MiB. Apply `http.MaxBytesReader` before decoding. [Go HTTP docs](https://pkg.go.dev/net/http#MaxBytesReader)
+- `415` for a missing or unsupported content type.
 
 ```sh
 curl -i 'https://wrapped.example.com/api/v1/reports' \
@@ -214,6 +221,19 @@ Resolve the listener and upsert the report in one transaction. Replace its month
 
 Use the raw SHA-256 digest of the re-encoded bytes as `blobs.id` and derive `mimetype` from the output format. Reuse an existing blob with the same digest. Write blobs and ranking references in the report transaction. Remove a blob when its last ranking reference is removed. Serve covers under the report's access rules.
 
+## Deployment
+
+In Navidrome's plugin settings, set `ingest_url` to the full HTTPS upload URL and `ingest_token` to the shared bearer token. Set `report_timezone` to an IANA timezone name, with `UTC` as the default. Set `report_year` only for an on-load backfill. Authorize the upload host in the plugin's HTTP permissions. If it resolves to a private address, include the IP or CIDR in the allowlist. [Navidrome plugin HTTP permissions](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#http)
+
+Set `WRAPPED_ADDR` for the service listener (default `127.0.0.1:8080`), `WRAPPED_DB_PATH` for the writable SQLite file, and `WRAPPED_INGEST_TOKEN` to the same token. Keep the listener reachable only by the trusted proxy.
+
+For `wrapped.example.com`, configure the HTTPS proxy as follows.
+
+| Route | Proxy behavior |
+| --- | --- |
+| `GET /wrapped/{listenerUUID}/{year}` and report exports and covers | Require external authentication. Overwrite `Remote-User` with the authenticated Navidrome username. |
+| `POST /api/v1/reports` | Forward `Authorization` to the service for bearer-token validation. Allow up to 8 MiB and strip `Remote-User`. |
+
 ## Dependencies
 
 - Go 1.27.4, as declared in `go.mod`.
@@ -227,6 +247,7 @@ Pin `sqlc` and other linter and code generator versions under `[tools]` in `mise
 ### Useful Go packages
 
 - `golang.org/x/exp/collection` provides experimental generic collections. The `set` subpackage can deduplicate track IDs during report generation. [Go package docs](https://pkg.go.dev/golang.org/x/exp/collection)
+- `golang.org/x/exp/stats` computes means, medians, quantiles, and sample standard deviations in Go, for example over monthly play counts. [Go package docs](https://pkg.go.dev/golang.org/x/exp/stats)
 
 ### SQLite extensions
 
