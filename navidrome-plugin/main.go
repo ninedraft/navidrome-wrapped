@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/navidrome/navidrome/plugins/pdk/go/host"
 	"github.com/navidrome/navidrome/plugins/pdk/go/lifecycle"
@@ -23,13 +24,17 @@ func (wrappedPlugin) OnInit() error {
 	if _, err := host.SchedulerScheduleRecurring("0 4 * * *", "", "nightly"); err != nil {
 		return fmt.Errorf("schedule nightly Wrapped refresh: %w", err)
 	}
-	if _, err := host.SchedulerScheduleOneTime(1, "", "on-load"); err != nil {
+	if _, err := host.SchedulerScheduleOneTime(1, "", onLoadScheduleID); err != nil {
 		return fmt.Errorf("schedule Wrapped refresh on load: %w", err)
 	}
 	return nil
 }
 
 func (wrappedPlugin) OnCallback(request scheduler.SchedulerCallbackRequest) error {
-	pdk.Log(pdk.LogInfo, "Wrapped refresh requested ("+request.ScheduleID+")")
+	settings, err := resolveRefresh(pdk.GetConfig, request.ScheduleID, time.Now())
+	if err != nil {
+		return fmt.Errorf("resolve Wrapped refresh settings: %w", err)
+	}
+	pdk.Log(pdk.LogInfo, fmt.Sprintf("Wrapped refresh requested for %d (%s)", settings.Year, request.ScheduleID))
 	return nil
 }

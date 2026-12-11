@@ -3,6 +3,32 @@
   "author": "ninedraft",
   "version": "0.1.0",
   "description": "Yearly listening reports for Navidrome",
+  "config": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "ingest_url": { "type": "string", "title": "HTTPS ingest URL", "format": "uri" },
+        "ingest_token": { "type": "string", "title": "Ingest token", "minLength": 1 },
+        "report_timezone": { "type": "string", "title": "Report timezone", "default": "UTC" },
+        "report_year": {
+          "type": "integer",
+          "title": "On-load backfill year",
+          "minimum": 1,
+          "maximum": 9999
+        }
+      },
+      "required": ["ingest_url", "ingest_token"]
+    },
+    "uiSchema": {
+      "type": "VerticalLayout",
+      "elements": [
+        { "type": "Control", "scope": "#/properties/ingest_url" },
+        { "type": "Control", "scope": "#/properties/ingest_token", "options": { "format": "password" } },
+        { "type": "Control", "scope": "#/properties/report_timezone" },
+        { "type": "Control", "scope": "#/properties/report_year" }
+      ]
+    }
+  },
   "permissions": {
     "scheduler": {
       "reason": "Refresh yearly listening reports on load and nightly"

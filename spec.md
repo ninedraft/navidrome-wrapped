@@ -8,7 +8,7 @@ Yearly listening reports for Navidrome v0.65.0. A Go WASM plugin builds reports.
 - Count plays from January 1 at midnight through an exclusive end. Use the earlier of December 1 at midnight and collection start rounded down to a whole second. Use the report timezone for calendar boundaries and convert the exclusive end to the retriever's inclusive Unix-second bound.
 - Resolve distinct media file IDs with `Matcher`, scoped to the listener. A successful lookup with no matching track counts as unresolved. Publish after all history pages and metadata lookups succeed, even if the scan finds zero plays. On a fetch or lookup error, keep that listener's last snapshot and continue with the other listeners.
 - Refresh on plugin load and nightly at 04:00 server time. Select the current year in the report timezone by default. The first successful refresh at or after the December 1 cutoff covers the full window.
-- Disable and re-enable the plugin to refresh on demand. To regenerate a past year, set the optional `report_year` before re-enabling, then clear it after the backfill. The override applies to the on-load refresh. Nightly runs use the current year.
+- Disable and re-enable the plugin to refresh on demand. To regenerate a past year, set the optional `report_year` before re-enabling, then clear it after the backfill. On-load refreshes accept years from 1 through the current year in the report timezone. Nightly runs use the current year.
 - In the preview, process listeners sequentially in the scheduler callback. If it hits Navidrome's 30-second limit, unfinished listeners wait for the next refresh. [Navidrome plugin call limits](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#task)
 
 After the preview, move refreshes to Navidrome's SQLite-backed task queue. Enqueue one job per listener and year, with only the username and year in its payload. Run one worker and recheck opt-in before collecting. [Navidrome task queue](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#task)
@@ -267,6 +267,6 @@ Register extensions on each database connection as needed. [Driver extension cat
 
 ## Build
 
-`make build-plugin` builds `dist/navidrome-wrapped.ndp` using `go tool zip` from `github.com/ninedraft/stdcmd/archive/zip`. The current bootstrap registers the schedule and logs refresh requests.
+`make build-plugin` builds `dist/navidrome-wrapped.ndp` using `go tool zip` from `github.com/ninedraft/stdcmd/archive/zip`. The plugin registers the schedule, resolves settings and the report window on each refresh, and logs the selected year.
 
 `make build-service` builds `dist/navidrome-wrapped`. See the [README](README.md) for the build and sqlc commands.
