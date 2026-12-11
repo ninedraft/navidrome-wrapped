@@ -7,6 +7,8 @@ import (
 	"image/jpeg"
 	"image/png"
 	"strings"
+
+	_ "golang.org/x/image/webp"
 )
 
 const (
@@ -31,9 +33,17 @@ func normalizeCover(encoded string) *normalizedCover {
 	}
 
 	config, format, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || (format != "jpeg" && format != "png") ||
+	if err != nil || (format != "jpeg" && format != "png" && format != "webp") ||
 		config.Width < 1 || config.Width > maxCoverSide || config.Height < 1 || config.Height > maxCoverSide {
 		return nil
+	}
+	if format == "webp" {
+		// The VP8X feature byte immediately follows the 20-byte RIFF and chunk headers.
+		const animationFlag = 1 << 1
+		if string(raw[12:16]) == "VP8X" && raw[20]&animationFlag != 0 {
+			return nil
+		}
+		format = "png"
 	}
 	source, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil || source.Bounds().Size() != image.Pt(config.Width, config.Height) {

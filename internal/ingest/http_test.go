@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -225,10 +226,23 @@ func readSnapshot(t *testing.T, q *db.Queries, year int64) snapshot {
 func TestUploadCommitsWithInvalidCover(t *testing.T) {
 	t.Parallel()
 
+	// A valid lossless WebP with a width of 2049 pixels.
+	const wideWebP = "UklGRiAAAABXRUJQVlA4TBQAAAAvAAgAAAcQEf0PAAnh/3k1ov/pDw=="
+	// A two-frame animated WebP.
+	const animatedWebP = "UklGRoQAAABXRUJQVlA4WAoAAAACAAAAAQAAAAAAQU5JTQYAAAD/////AABBTk1GKAAAAAAAAAAAAAEAAAAAAGQAAAJWUDhMDwAAAC8BAAAABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAEAAAAAAGQAAABWUDhMDwAAAC8BAAAAB9D/iP4HIqL/AQA="
+	webp, err := os.ReadFile("testdata/lossy-resize.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	atLimit := make([]byte, 1<<20)
+	copy(atLimit, webp)
 	for name, cover := range map[string]string{
-		"malformed base64": "#!",
-		"corrupt image":    "AA==",
-		"1 MiB image":      base64.StdEncoding.EncodeToString(make([]byte, 1<<20)),
+		"malformed base64":     "#!",
+		"corrupt image":        "AA==",
+		"truncated WebP":       base64.StdEncoding.EncodeToString(webp[:30]),
+		"animated WebP":        animatedWebP,
+		"oversized WebP width": wideWebP,
+		"1 MiB WebP":           base64.StdEncoding.EncodeToString(atLimit),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

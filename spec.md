@@ -81,8 +81,8 @@ JSON
 
 #### Covers
 
-- Track and album rankings may include `cover_base64`. The plugin omits unavailable covers, covers of 1 MiB or more, and covers that would put the request over budget. The service accepts JPEG and PNG under 1 MiB after base64 decoding. Check that each dimension is between 1 and 2048 pixels with `image.DecodeConfig` before decoding the pixels. [Go image docs](https://pkg.go.dev/image#hdr-Security_Considerations)
-- Re-encode every accepted cover from its pixels, discarding source metadata and trailing data. Downsize as needed to fit 128 KiB while preserving aspect ratio. Omit any cover that fails validation or cannot fit after resizing and keep the report.
+- Track and album rankings may include `cover_base64`. The plugin omits unavailable covers, covers of 1 MiB or more, and covers that would put the request over budget. The service accepts JPEG, PNG, and static WebP under 1 MiB after base64 decoding. Check that each dimension is between 1 and 2048 pixels with `image.DecodeConfig` before decoding the pixels. [Go image docs](https://pkg.go.dev/image#hdr-Security_Considerations)
+- Re-encode every accepted cover from its pixels, discarding source metadata and trailing data. Normalize WebP to `image/png` to preserve transparency. Downsize as needed to fit 128 KiB while preserving aspect ratio. Omit any cover that fails validation or cannot fit after resizing and keep the report.
 
 ### Export
 

@@ -7,6 +7,7 @@ require (
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/stretchr/testify v1.12.1
+	golang.org/x/image v0.49.0
 )
 
 require (

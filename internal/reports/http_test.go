@@ -3,7 +3,6 @@ package reports_test
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/csv"
 	"encoding/json/v2"
 	"fmt"
@@ -85,11 +84,8 @@ func TestPrivateReports(t *testing.T) {
 		}
 		return id
 	}
-	var cover bytes.Buffer
-	if err := png.Encode(&cover, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
-		t.Fatal(err)
-	}
-	encoded := base64.StdEncoding.EncodeToString(cover.Bytes())
+	// A lossy 2×2 WebP used for both track and album covers.
+	const encoded = "UklGRjgAAABXRUJQVlA4ICwAAACwAQCdASoCAAIAAgA0JaACdLoABDAAAP7wm0P/EOdu/gVsU/8Buvi2XwAAAA=="
 	withCovers := strings.ReplaceAll(listening, `"plays":2}`, `"plays":2,"cover_base64":"`+encoded+`"}`)
 	withCovers = strings.ReplaceAll(withCovers, `"artist_name":"","plays":3}`, `"artist_name":"","plays":3,"cover_base64":"`+encoded+`"}`)
 	ownerID := upload("sam", withCovers)
@@ -160,6 +156,13 @@ func TestPrivateReports(t *testing.T) {
 			res := get(t, tc.cover, http.StatusOK, tc.user)
 			if res.Header().Get("Content-Type") != "image/png" || res.Header().Get("X-Content-Type-Options") != "nosniff" || !bytes.Equal(res.Body.Bytes(), stored) {
 				t.Errorf("cover for %s did not return the stored PNG with image headers", tc.user)
+			}
+			cover, err := png.Decode(res.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cover.Bounds().Size() != image.Pt(2, 2) {
+				t.Errorf("cover for %s has bounds %v, want 2×2", tc.user, cover.Bounds())
 			}
 		}
 

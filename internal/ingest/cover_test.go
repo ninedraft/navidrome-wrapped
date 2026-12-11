@@ -8,6 +8,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"math/rand/v2"
+	"os"
 	"testing"
 )
 
@@ -37,13 +38,25 @@ func TestNormalizeCover(t *testing.T) {
 	if len(pngFile) <= maxCoverOutputBytes || len(pngFile) >= maxCoverInputBytes {
 		t.Fatalf("PNG fixture has %d bytes, want a valid input needing resize", len(pngFile))
 	}
+	lossyWebP, err := os.ReadFile("testdata/lossy-resize.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A lossless 2×1 WebP with alpha values 128 and 0.
+	losslessWebP, err := base64.StdEncoding.DecodeString("UklGRhwAAABXRUJQVlA4TBAAAAAvAQAAEA8Q8x8DGIyM6H8A")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, mimeType string
 		data           []byte
 		size           image.Point
+		alpha          uint8
 	}{
-		{"JPEG with metadata and trailing data", "image/jpeg", jpegWithMetadata, image.Pt(4, 2)},
-		{"PNG requiring resize", "image/png", pngFile, image.Pt(256, 128)},
+		{"JPEG with metadata and trailing data", "image/jpeg", jpegWithMetadata, image.Pt(4, 2), 255},
+		{"PNG requiring resize", "image/png", pngFile, image.Pt(256, 128), 255},
+		{"lossy WebP requiring resize", "image/png", lossyWebP, image.Pt(256, 129), 255},
+		{"lossless WebP with alpha and trailing data", "image/png", append(losslessWebP, marker...), image.Pt(2, 1), 128},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -54,9 +67,15 @@ func TestNormalizeCover(t *testing.T) {
 			if len(cover.data) > maxCoverOutputBytes || bytes.Contains(cover.data, []byte(marker)) {
 				t.Fatal("normalized cover exceeds the size limit or contains source metadata")
 			}
-			config, _, err := image.DecodeConfig(bytes.NewReader(cover.data))
-			if err != nil || image.Pt(config.Width, config.Height) != tc.size {
-				t.Fatalf("normalized dimensions = %dx%d, err = %v, want %v", config.Width, config.Height, err, tc.size)
+			decoded, format, err := image.Decode(bytes.NewReader(cover.data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if "image/"+format != tc.mimeType || decoded.Bounds().Size() != tc.size {
+				t.Fatalf("normalized format and size = %s %v, want %s %v", format, decoded.Bounds().Size(), tc.mimeType, tc.size)
+			}
+			if _, _, _, alpha := decoded.At(0, 0).RGBA(); uint8(alpha>>8) != tc.alpha {
+				t.Fatalf("normalized alpha = %d, want %d", alpha>>8, tc.alpha)
 			}
 		})
 	}
