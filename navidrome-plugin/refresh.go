@@ -9,6 +9,9 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata" // WASM has no access to the host's zoneinfo files.
+
+	"github.com/navidrome/navidrome/plugins/pdk/go/host"
+	"github.com/navidrome/navidrome/plugins/pdk/go/types"
 )
 
 const onLoadScheduleID = "on-load"
@@ -20,6 +23,50 @@ type refreshSettings struct {
 	Year        int
 	StartUnix   int64
 	EndUnix     int64 // Exclusive.
+}
+
+func fetchScrobbles(getPage func(string, host.ScrobbleOptions) ([]host.ScrobbleRef, *host.ScrobbleOptions, error), username string, startUnix, endUnix int64) ([]host.ScrobbleRef, error) {
+	if endUnix <= startUnix {
+		return nil, nil
+	}
+	options := host.ScrobbleOptions{
+		FromTimestamp: new(startUnix),
+		ToTimestamp:   new(endUnix - 1),
+	}
+	var scrobbles []host.ScrobbleRef
+	for {
+		page, next, err := getPage(username, options)
+		if err != nil {
+			return nil, fmt.Errorf("fetch scrobbles for %q: %w", username, err)
+		}
+		scrobbles = append(scrobbles, page...)
+		if next == nil {
+			return scrobbles, nil
+		}
+		options = *next
+	}
+}
+
+func resolveTracks(match func([]types.SongRef, host.MatchOptions) ([]*types.Track, error), username string, scrobbles []host.ScrobbleRef) (map[string]*types.Track, error) {
+	if username == "" {
+		return nil, errors.New("resolve scrobbled tracks: missing listener username")
+	}
+	tracks := make(map[string]*types.Track)
+	for _, scrobble := range scrobbles {
+		id := scrobble.MediaFileID
+		if _, seen := tracks[id]; seen {
+			continue
+		}
+		matches, err := match([]types.SongRef{{ID: id}}, host.MatchOptions{Username: username})
+		if err != nil {
+			return nil, fmt.Errorf("resolve media file %q for %q: %w", id, username, err)
+		}
+		if len(matches) != 1 {
+			return nil, fmt.Errorf("resolve media file %q for %q: expected one Matcher result, got %d", id, username, len(matches))
+		}
+		tracks[id] = matches[0]
+	}
+	return tracks, nil
 }
 
 func resolveRefresh(getConfig func(string) (string, bool), scheduleID string, started time.Time) (refreshSettings, error) {

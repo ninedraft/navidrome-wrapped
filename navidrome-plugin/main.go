@@ -36,5 +36,22 @@ func (wrappedPlugin) OnCallback(request scheduler.SchedulerCallbackRequest) erro
 		return fmt.Errorf("resolve Wrapped refresh settings: %w", err)
 	}
 	pdk.Log(pdk.LogInfo, fmt.Sprintf("Wrapped refresh requested for %d (%s)", settings.Year, request.ScheduleID))
+	users, err := host.UsersGetUsers()
+	if err != nil {
+		return fmt.Errorf("list users assigned to Wrapped: %w", err)
+	}
+	for _, user := range users {
+		scrobbles, err := fetchScrobbles(host.ScrobbleRetrieverGetScrobbles, user.UserName, settings.StartUnix, settings.EndUnix)
+		if err != nil {
+			pdk.Log(pdk.LogWarn, err.Error())
+			continue
+		}
+		tracks, err := resolveTracks(host.MatcherMatchSongs, user.UserName, scrobbles)
+		if err != nil {
+			pdk.Log(pdk.LogWarn, err.Error())
+			continue
+		}
+		pdk.Log(pdk.LogDebug, fmt.Sprintf("Collected %d scrobbles across %d distinct media files for %q", len(scrobbles), len(tracks), user.UserName))
+	}
 	return nil
 }

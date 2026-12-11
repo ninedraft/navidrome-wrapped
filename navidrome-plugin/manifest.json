@@ -32,6 +32,18 @@
   "permissions": {
     "scheduler": {
       "reason": "Refresh yearly listening reports on load and nightly"
+    },
+    "users": {
+      "reason": "Find listeners assigned to Wrapped"
+    },
+    "scrobbleRetriever": {
+      "reason": "Read assigned listeners' play history for yearly reports"
+    },
+    "matcher": {
+      "reason": "Match scrobbled media file IDs to tracks for yearly reports"
+    },
+    "library": {
+      "reason": "Read track metadata from eligible libraries"
     }
   }
 }
