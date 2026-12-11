@@ -15,7 +15,7 @@ After the preview, move refreshes to Navidrome's SQLite-backed task queue. Enque
 
 ### Counting
 
-- Count one play per recorded scrobble. Use the report timezone for monthly counts and the earliest counted scrobble for `first_play_unix`.
+- Count one play per recorded scrobble. Use the report timezone for monthly counts and the earliest counted scrobble for `first_play`.
 - Count distinct scrobbled media file IDs in `unique_tracks`, including unresolved IDs. Scrobbles with unresolved IDs count toward `total_plays`, `monthly_plays`, and `unresolved_plays`. Rankings use resolved tracks.
 - Group rankings by Navidrome track, album, or artist ID. Credit each play to the first track participant with role `artist`. A play contributes to a ranking when the corresponding ID is available. Sort by descending plays, then ascending ID.
 
@@ -41,7 +41,7 @@ All API routes use the `/api/v1` prefix.
 
 The plugin sends one `application/json` request per listener and year to `POST /api/v1/reports` with its bearer token. Use the [JSON export shape](#export), replacing `listener_uuid` with a nonempty `navidrome_username` and allowing optional `cover_base64` on track and album entries. The service resolves the Wrapped UUID and applies the [snapshot validation rules](#storage) before writing.
 
-Set `generated_at_unix` in Unix milliseconds when collection starts. Retry once with the same body after a transport error or `5xx` response. Leave further attempts to the next refresh.
+Set `generated_at` when collection starts. Send RFC 3339 timestamps at millisecond precision. Retry once with the same body after a transport error or `5xx` response. Leave further attempts to the next refresh.
 
 - `204` for a committed snapshot or a valid upload with an equal or older generation timestamp.
 - `400` for malformed JSON or invalid report data. Require one JSON object followed by EOF.
@@ -58,10 +58,10 @@ curl -i 'https://wrapped.example.com/api/v1/reports' \
   "navidrome_username": "sam",
   "schema_version": 1,
   "year": 2026,
-  "generated_at_unix": 1796097600000,
+  "generated_at": "2026-12-01T04:00:00Z",
   "report": {
     "timezone": "UTC",
-    "first_play_unix": 1767466800000,
+    "first_play": "2026-01-03T19:00:00Z",
     "total_plays": 3,
     "unique_tracks": 1,
     "unresolved_plays": 0,
@@ -92,7 +92,7 @@ The service builds this JSON export envelope from the stored rows.
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "required": ["schema_version", "listener_uuid", "year", "generated_at_unix", "report"],
+  "required": ["schema_version", "listener_uuid", "year", "generated_at", "report"],
   "additionalProperties": false,
   "properties": {
     "schema_version": { "const": 1 },
@@ -102,17 +102,17 @@ The service builds this JSON export envelope from the stored rows.
       "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
     },
     "year": { "type": "integer", "minimum": 1, "maximum": 9999 },
-    "generated_at_unix": { "type": "integer", "minimum": 0, "maximum": 253402300799999 },
+    "generated_at": { "type": "string", "format": "date-time" },
     "report": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "timezone", "first_play_unix", "total_plays", "unique_tracks", "unresolved_plays",
+        "timezone", "first_play", "total_plays", "unique_tracks", "unresolved_plays",
         "monthly_plays", "top_tracks", "top_artists", "top_albums"
       ],
       "properties": {
         "timezone": { "type": "string", "minLength": 1 },
-        "first_play_unix": { "type": ["integer", "null"] },
+        "first_play": { "type": ["string", "null"], "format": "date-time" },
         "total_plays": { "type": "integer", "minimum": 0 },
         "unique_tracks": { "type": "integer", "minimum": 0 },
         "unresolved_plays": { "type": "integer", "minimum": 0 },
@@ -150,11 +150,13 @@ The service builds this JSON export envelope from the stored rows.
 }
 ```
 
-`first_play_unix` is Unix milliseconds or `null` when unavailable. `monthly_plays` runs from January through December, with December always zero. Ranking arrays use stored rank order, with empty arrays for empty rankings. Include `artist_name` for tracks and albums when available.
+`generated_at` and `first_play` use RFC 3339 in UTC. Generation times range from the Unix epoch through the end of 9999 in UTC. `first_play` is `null` when unavailable. `monthly_plays` runs from January through December, with December always zero. Ranking arrays use stored rank order, with empty arrays for empty rankings. Include `artist_name` for tracks and albums when available.
 
 - HTML page at `GET /wrapped/{listenerUUID}/{year}`.
 - JSON export at `GET /api/v1/reports/{listenerUUID}/{year}/report.json`.
 - CSV export at `GET /api/v1/reports/{listenerUUID}/{year}/report.csv`.
+
+The CSV columns are `section,key,value,rank,name,artist_name,plays`. Report fields use `report` rows with a key and value. The `generated_at_unix` and `first_play_unix` values use Unix milliseconds, with a blank value for a missing first play. Monthly counts use `month` rows with keys 1 through 12 and a play count. Rankings use `track`, `artist`, and `album` rows with a one-based rank. The CSV prefixes ranking text that could be interpreted as a spreadsheet formula with an apostrophe.
 
 ## Cards
 

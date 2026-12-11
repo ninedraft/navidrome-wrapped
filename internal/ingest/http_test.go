@@ -23,9 +23,9 @@ import (
 )
 
 const validUpload = `{
-  "navidrome_username":"sam", "schema_version":1, "year":2026, "generated_at_unix":1796097600000,
+  "navidrome_username":"sam", "schema_version":1, "year":2026, "generated_at":"2026-12-01T04:00:00Z",
   "report":{
-    "timezone":"Asia/Nicosia", "first_play_unix":1767466800000,
+    "timezone":"Asia/Nicosia", "first_play":"2026-01-03T19:00:00Z",
     "total_plays":4, "unique_tracks":3, "unresolved_plays":1,
     "monthly_plays":[4,0,0,0,0,0,0,0,0,0,0,0],
     "top_tracks":[{"name":"First","artist_name":"Artist","plays":2},{"name":"Second","plays":1}],
@@ -35,9 +35,9 @@ const validUpload = `{
 }`
 
 const emptyUpload = `{
-  "navidrome_username":"SAM", "schema_version":1, "year":2026, "generated_at_unix":1796097600001,
+  "navidrome_username":"SAM", "schema_version":1, "year":2026, "generated_at":"2026-12-01T04:00:00.001Z",
   "report":{
-    "timezone":"UTC", "first_play_unix":null,
+    "timezone":"UTC", "first_play":null,
     "total_plays":0, "unique_tracks":0, "unresolved_plays":0,
     "monthly_plays":[0,0,0,0,0,0,0,0,0,0,0,0],
     "top_tracks":[], "top_artists":[], "top_albums":[]
@@ -123,26 +123,33 @@ func TestUploadSnapshotValidation(t *testing.T) {
 
 	route, _ := newUploadRoute(t)
 	nicosiaWinter := time.FixedZone("EET", 2*60*60)
-	start := time.Date(2026, time.January, 1, 0, 0, 0, 0, nicosiaWinter).UnixMilli()
-	cutoff := time.Date(2026, time.December, 1, 0, 0, 0, 0, nicosiaWinter).UnixMilli()
+	start := time.Date(2026, time.January, 1, 0, 0, 0, 0, nicosiaWinter)
+	cutoff := time.Date(2026, time.December, 1, 0, 0, 0, 0, nicosiaWinter)
+	const firstPlay = `"2026-01-03T19:00:00Z"`
+	const generatedAt = `"2026-12-01T04:00:00Z"`
 	for _, tc := range []struct {
 		name, old, replacement string
 		status                 int
 	}{
 		{"expected report", "", "", http.StatusNoContent},
-		{"January start", "1767466800000", strconv.FormatInt(start, 10), http.StatusNoContent},
-		{"before January start", "1767466800000", strconv.FormatInt(start-1, 10), http.StatusBadRequest},
-		{"before December cutoff", "1767466800000", strconv.FormatInt(cutoff-1, 10), http.StatusNoContent},
-		{"December cutoff", "1767466800000", strconv.FormatInt(cutoff, 10), http.StatusBadRequest},
-		{"at rounded collection start", "1796097600000", "1767466800999", http.StatusBadRequest},
+		{"January start", firstPlay, strconv.Quote(start.Format(time.RFC3339Nano)), http.StatusNoContent},
+		{"before January start", firstPlay, strconv.Quote(start.Add(-time.Millisecond).Format(time.RFC3339Nano)), http.StatusBadRequest},
+		{"before December cutoff", firstPlay, strconv.Quote(cutoff.Add(-time.Millisecond).Format(time.RFC3339Nano)), http.StatusNoContent},
+		{"December cutoff", firstPlay, strconv.Quote(cutoff.Format(time.RFC3339Nano)), http.StatusBadRequest},
+		{"at rounded collection start", generatedAt, `"2026-01-03T19:00:00.999Z"`, http.StatusBadRequest},
 		{"unknown timezone", "Asia/Nicosia", "Time/Zone", http.StatusBadRequest},
 		{"process timezone", "Asia/Nicosia", "Local", http.StatusBadRequest},
 		{"bad schema", `"schema_version":1`, `"schema_version":2`, http.StatusBadRequest},
 		{"bad year", `"year":2026`, `"year":10000`, http.StatusBadRequest},
-		{"bad generation", "1796097600000", "253402300800000", http.StatusBadRequest},
-		{"missing generation", `"generated_at_unix":1796097600000,`, "", http.StatusBadRequest},
-		{"missing first play", `"first_play_unix":1767466800000,`, "", http.StatusBadRequest},
-		{"first play is a string", "1767466800000", `"1767466800000"`, http.StatusBadRequest},
+		{"out of range generation", generatedAt, `"9999-12-31T23:59:59.999-01:00"`, http.StatusBadRequest},
+		{"missing generation", `"generated_at":` + generatedAt + ",", "", http.StatusBadRequest},
+		{"null generation", generatedAt, "null", http.StatusBadRequest},
+		{"numeric generation", generatedAt, "1796097600000", http.StatusBadRequest},
+		{"submillisecond generation", generatedAt, `"2026-12-01T04:00:00.001001Z"`, http.StatusBadRequest},
+		{"missing first play", `"first_play":` + firstPlay + ",", "", http.StatusBadRequest},
+		{"numeric first play", firstPlay, "1767466800000", http.StatusBadRequest},
+		{"malformed first play", firstPlay, `"2026-01-03"`, http.StatusBadRequest},
+		{"submillisecond first play", firstPlay, `"2026-01-03T19:00:00.001001Z"`, http.StatusBadRequest},
 		{"blank username", `"sam"`, `"  "`, http.StatusBadRequest},
 		{"unknown key", `"year":2026`, `"year":2026,"listener_uuid":"id"`, http.StatusBadRequest},
 		{"duplicate key", `"year":2026`, `"year":2026,"year":2026`, http.StatusBadRequest},
@@ -238,8 +245,8 @@ func TestUploadSnapshotReplacement(t *testing.T) {
 	}
 
 	checkUpload(validUpload, http.StatusNoContent)
-	checkUpload(strings.Replace(emptyUpload, "1796097600001", "1796097600000", 1), http.StatusNoContent)
-	checkUpload(strings.Replace(emptyUpload, "1796097600001", "1796097599999", 1), http.StatusNoContent)
+	checkUpload(strings.Replace(emptyUpload, "2026-12-01T04:00:00.001Z", "2026-12-01T06:00:00+02:00", 1), http.StatusNoContent)
+	checkUpload(strings.Replace(emptyUpload, "2026-12-01T04:00:00.001Z", "2026-12-01T03:59:59.999Z", 1), http.StatusNoContent)
 	if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, initial) {
 		t.Fatalf("retry or stale upload changed the snapshot: %+v", got)
 	}
@@ -248,7 +255,7 @@ func TestUploadSnapshotReplacement(t *testing.T) {
 		BEGIN SELECT RAISE(ABORT, 'forced write failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	failed := strings.Replace(validUpload, "1796097600000", "1796097600002", 1)
+	failed := strings.Replace(validUpload, "2026-12-01T04:00:00Z", "2026-12-01T04:00:00.002Z", 1)
 	checkUpload(failed, http.StatusInternalServerError)
 	if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, initial) {
 		t.Fatalf("failed replacement changed the snapshot: %+v", got)

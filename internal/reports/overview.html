@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Navidrome Wrapped {{.Year}}</title>
+  <style>
+    body { margin: 0; background: #f3f5f4; color: #17241f; font: 1rem/1.5 system-ui, sans-serif }
+    main { box-sizing: border-box; max-width: 46rem; margin: 0 auto; padding: clamp(2rem, 8vw, 6rem) clamp(1.25rem, 5vw, 3rem) }
+    h1 { margin: 0 0 1.5rem; font-size: 1.25rem }
+    .total { display: block; color: #14573c; font-size: clamp(2.5rem, 11vw, 6.5rem); font-weight: 750; line-height: 1; overflow-wrap: anywhere }
+    dl, nav { display: flex; flex-wrap: wrap; gap: .75rem 2rem }
+    dl { margin: 2rem 0 }
+    dd { margin: 0; font-size: 1.25rem; font-weight: 650 }
+    nav { padding-top: 1rem; border-top: 1px solid #bac9c1 }
+    a { color: #14573c; text-underline-offset: .2em }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Navidrome Wrapped {{.Year}}</h1>
+    <p><strong class="total">{{.Report.TotalPlays}}</strong> Total recorded plays</p>
+    <dl>
+      <div><dt>Unique tracks</dt><dd>{{.Report.UniqueTracks}}</dd></div>
+      <div><dt>Unresolved plays</dt><dd>{{.Report.UnresolvedPlays}}</dd></div>
+    </dl>
+    <nav aria-label="Report downloads">
+      <a href="/api/v1/reports/{{.ListenerUUID}}/{{.Year}}/report.json">Download JSON</a>
+      <a href="/api/v1/reports/{{.ListenerUUID}}/{{.Year}}/report.csv">Download CSV</a>
+    </nav>
+  </main>
+</body>
+</html>

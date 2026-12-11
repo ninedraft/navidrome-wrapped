@@ -1,0 +1,103 @@
+package reports
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+	"uuid"
+
+	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
+)
+
+type snapshot struct {
+	SchemaVersion int64     `json:"schema_version"`
+	ListenerUUID  uuid.UUID `json:"listener_uuid"`
+	Year          int64     `json:"year"`
+	GeneratedAt   time.Time `json:"generated_at"`
+	Report        report    `json:"report"`
+}
+
+type report struct {
+	Timezone        string     `json:"timezone"`
+	FirstPlay       *time.Time `json:"first_play"`
+	TotalPlays      int64      `json:"total_plays"`
+	UniqueTracks    int64      `json:"unique_tracks"`
+	UnresolvedPlays int64      `json:"unresolved_plays"`
+	MonthlyPlays    [12]int64  `json:"monthly_plays"`
+	TopTracks       []ranking  `json:"top_tracks"`
+	TopArtists      []ranking  `json:"top_artists"`
+	TopAlbums       []ranking  `json:"top_albums"`
+}
+
+type ranking struct {
+	Name       string  `json:"name"`
+	ArtistName *string `json:"artist_name,omitzero"`
+	Plays      int64   `json:"plays"`
+	Rank       int64   `json:"-"`
+}
+
+type source struct {
+	pool    *sql.DB
+	queries *db.Queries
+}
+
+func (s source) load(ctx context.Context, listener uuid.UUID, year int64, username string) (snapshot, error) {
+	tx, err := s.pool.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return snapshot{}, fmt.Errorf("begin report read: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	q := s.queries.WithTx(tx)
+	key := db.GetReportParams{ListenerUUID: listener.String(), Year: year, NavidromeUsername: username}
+	header, err := q.GetReport(ctx, key)
+	if err != nil {
+		return snapshot{}, fmt.Errorf("get report header: %w", err)
+	}
+	months, err := q.ListReportMonths(ctx, db.ListReportMonthsParams(key))
+	if err != nil {
+		return snapshot{}, fmt.Errorf("list report months: %w", err)
+	}
+	rankings, err := q.ListReportRankings(ctx, db.ListReportRankingsParams(key))
+	if err != nil {
+		return snapshot{}, fmt.Errorf("list report rankings: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return snapshot{}, fmt.Errorf("finish report read: %w", err)
+	}
+
+	r := report{
+		Timezone:        header.Timezone,
+		TotalPlays:      header.TotalPlays,
+		UniqueTracks:    header.UniqueTracks,
+		UnresolvedPlays: header.UnresolvedPlays,
+	}
+	if header.FirstPlayUnix.Valid {
+		r.FirstPlay = new(time.UnixMilli(header.FirstPlayUnix.Int64).UTC())
+	}
+	for _, month := range months {
+		r.MonthlyPlays[month.Month-1] = month.Plays
+	}
+	for _, row := range rankings {
+		entry := ranking{Name: row.Name, Plays: row.Plays, Rank: row.Rank}
+		if row.ArtistName.Valid && row.Kind != "artist" {
+			entry.ArtistName = new(row.ArtistName.String)
+		}
+		switch row.Kind {
+		case "track":
+			r.TopTracks = append(r.TopTracks, entry)
+		case "artist":
+			r.TopArtists = append(r.TopArtists, entry)
+		case "album":
+			r.TopAlbums = append(r.TopAlbums, entry)
+		}
+	}
+	return snapshot{
+		SchemaVersion: header.SchemaVersion,
+		ListenerUUID:  listener,
+		Year:          header.Year,
+		GeneratedAt:   time.UnixMilli(header.GeneratedAtUnix).UTC(),
+		Report:        r,
+	}, nil
+}
