@@ -240,6 +240,7 @@ For `wrapped.example.com`, configure the HTTPS proxy as follows.
 - The plugin uses `github.com/navidrome/navidrome/plugins/pdk/go`, pinned to the Navidrome v0.65.0 revision.
 - The web service uses `net/http` and `html/template` for pages, `encoding/json/v2` and `encoding/csv` for exports, and `crypto/sha256` for cover IDs.
 - Storage uses `database/sql` with `github.com/ncruces/go-sqlite3` v0.39.0. The driver bundles a Wasm build of SQLite translated to Go.
+- The service applies its embedded SQLite migrations with `github.com/pressly/goose/v3` v3.30.2 before opening the HTTP listener.
 - `sqlc` generates typed Go query methods from SQLite SQL for `database/sql`. Enable `emit_prepared_queries` for the read query set and initialize it with the generated `Prepare` function. [sqlc](https://sqlc.dev/) · [Prepared queries](https://docs.sqlc.dev/en/latest/howto/prepared_query.html)
 
 Pin `sqlc` and other linter and code generator versions under `[tools]` in `mise.toml`. Install them with `mise install` and run them with `mise exec -- <command>`. [mise tool configuration](https://mise.jdx.dev/dev-tools/). Use mise lock file and always pin exact versions.

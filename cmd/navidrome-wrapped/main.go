@@ -1,0 +1,54 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/ninedraft/navidrome-wrapped/internal/migrator"
+	"github.com/ninedraft/navidrome-wrapped/internal/storage"
+)
+
+const statusBadConfiguration = 2
+
+func run() (int, error) {
+	path := os.Getenv("WRAPPED_DB_PATH")
+	if path == "" {
+		return statusBadConfiguration, errors.New("WRAPPED_DB_PATH is required")
+	}
+	db, err := storage.Open(path)
+	if err != nil {
+		return 1, err
+	}
+	defer db.Close()
+	if err := migrator.Up(context.Background(), slog.Default(), db); err != nil {
+		return 1, fmt.Errorf("initialize storage at %q: %w", path, err)
+	}
+
+	server := http.Server{
+		Addr:              cmp.Or(os.Getenv("WRAPPED_ADDR"), "127.0.0.1:8080"),
+		Handler:           http.NewServeMux(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	if err := server.ListenAndServe(); err != nil {
+		return 1, fmt.Errorf("serve HTTP on %s: %w", server.Addr, err)
+	}
+	return 0, nil
+}
+
+func main() {
+	status, err := run()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "\nERROR: %v\n", err)
+		status = cmp.Or(status, 1)
+	}
+
+	if status != 0 {
+		os.Exit(status)
+	}
+}
