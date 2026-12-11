@@ -3,6 +3,7 @@ package ingest_test
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -214,6 +215,30 @@ func readSnapshot(t *testing.T, q *db.Queries, year int64) snapshot {
 		t.Fatal(err)
 	}
 	return snapshot{report: report, months: months, rankings: rankings}
+}
+
+func TestUploadCommitsWithInvalidCover(t *testing.T) {
+	t.Parallel()
+
+	for name, cover := range map[string]string{
+		"malformed base64": "#!",
+		"corrupt image":    "AA==",
+		"1 MiB image":      base64.StdEncoding.EncodeToString(make([]byte, 1<<20)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			route, pool := newUploadRoute(t)
+			body := strings.Replace(validUpload, `"cover_base64":"AA=="`, `"cover_base64":`+strconv.Quote(cover), 1)
+			response := post(t.Context(), route, body, authorization, "application/json")
+			if response.Code != http.StatusNoContent {
+				t.Fatalf("got %d, want %d: %s", response.Code, http.StatusNoContent, response.Body)
+			}
+			snapshot := readSnapshot(t, db.New(pool), 2026)
+			if snapshot.report.TotalPlays != 4 || len(snapshot.rankings) != 4 || len(snapshot.rankings[0].CoverBlobID) != 0 {
+				t.Fatal("expected the report and rankings to commit without a cover")
+			}
+		})
+	}
 }
 
 func TestUploadSnapshotReplacement(t *testing.T) {

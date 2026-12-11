@@ -45,7 +45,8 @@ type ranking struct {
 	Name        *string        `json:"name"`
 	Plays       int64          `json:"plays"`
 	ArtistName  optionalString `json:"artist_name"`
-	CoverBase64 optionalString `json:"cover_base64"` // shortcut: accept the field until cover storage is implemented
+	CoverBase64 optionalString `json:"cover_base64"`
+	cover       *normalizedCover
 }
 
 type optionalString struct{ sql.NullString }
@@ -140,6 +141,14 @@ func (upload reportUpload) validate() (db.UpsertReportParams, error) {
 			}
 			previous = entry.Plays
 			remaining -= entry.Plays
+		}
+	}
+
+	for _, entries := range [][]ranking{r.TopTracks, r.TopAlbums} {
+		for i := range entries {
+			if encoded := entries[i].CoverBase64; encoded.Valid {
+				entries[i].cover = normalizeCover(encoded.String)
+			}
 		}
 	}
 
