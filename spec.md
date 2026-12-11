@@ -5,20 +5,72 @@ Yearly listening reports for Navidrome v0.65.0. A Go WASM plugin builds reports.
 ## Collection
 
 - Read existing history with `ScrobbleRetriever` for listeners assigned to the plugin who opt in to publishing. Navidrome must have scrobble history enabled. History can predate the plugin and can be incomplete.
-- Use January 1 through the last second of the selected year in the configured report timezone. Count plays and resolve distinct track IDs with `Matcher`, scoped to the listener. Include unresolved plays in totals.
-- Refresh on plugin load and nightly at 04:00 server time. For an on-demand refresh, an admin can disable and re-enable the plugin. Refresh the current year by default. Regenerate past years only on request.
+- Count plays from January 1 up to, but excluding, December 1 in the configured report timezone. Resolve distinct track IDs with `Matcher`, scoped to the listener. Include unresolved plays in totals.
+- Publish only after fetching every history page successfully. A failed fetch leaves the last stored snapshot available. A successful scan with zero plays can publish an empty report.
+- Refresh on plugin load and nightly at 04:00 server time. The first successful refresh at or after the December 1 cutoff covers the full window. For an on-demand refresh, an admin can disable and re-enable the plugin. Refresh the current year by default. Regenerate past years only on request, using the same cutoff.
 
 ## Listener identity
 
 On first sight of an opted-in listener, map their Navidrome username to a random Wrapped UUIDv4. Reuse it across refreshes. Report URLs and exports use only the Wrapped UUID. In v1, update the mapping manually before a rename or username reuse.
 
-The external proxy authenticates browser requests and overwrites `Remote-User` with the Navidrome username. Serve browser routes only through that trusted proxy. Check that the authenticated username maps to the requested UUID.
+The external proxy authenticates listener requests and overwrites `Remote-User` with the Navidrome username. Serve pages, exports, and covers only through that trusted proxy. Check that the authenticated username maps to the requested UUID.
 
 If a supported Navidrome API exposes the stable account ID, the plugin can send it with the current username. On rename, the service updates the mapping and preserves the Wrapped UUID, report URLs, and snapshots. With username-based proxy auth, update the mapping before granting report access to a reused username. In v0.65.0, the plugin Users API identifies users by username. [Navidrome Users API](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/host/users.go)
 
+### Report access and deletion
+
+In the first preview, listeners open reports through direct links. Opting out stops future refreshes and retains existing snapshots.
+
+When the service handles listener authentication, add a `/wrapped` index of the signed-in listener's report years and let listeners delete their own snapshots.
+
 ## Snapshot
 
-Send the Navidrome username, report year, generation time, and report data to `POST /api/v1/reports` with the plugin's ingest token. The service uses the username for listener lookup and normalizes timestamps to Unix milliseconds.
+All API routes use the `/api/v1` prefix.
+
+### Ingest
+
+The plugin sends one `application/json` request per listener and year to `POST /api/v1/reports` with its bearer token. The service resolves the Wrapped UUID from `navidrome_username`.
+
+Set `generated_at_unix` in Unix milliseconds when collection starts. On a timeout or temporary server failure, retry once with the same body, then leave further attempts to the next refresh. Return `204 No Content` after committing a new snapshot or ignoring a valid request with an equal or older generation timestamp.
+
+- Limit the JSON request body to 8 MiB with `http.MaxBytesReader` before decoding. Require one JSON object followed by EOF. Return `413` if reading exceeds the limit. [Go HTTP docs](https://pkg.go.dev/net/http#MaxBytesReader)
+
+```sh
+curl -i 'https://wrapped.example.com/api/v1/reports' \
+  -H "Authorization: Bearer $WRAPPED_INGEST_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data-binary @- <<'JSON'
+{
+  "navidrome_username": "sam",
+  "schema_version": 1,
+  "year": 2026,
+  "generated_at_unix": 1796097600000,
+  "report": {
+    "timezone": "UTC",
+    "first_play_unix": 1767466800000,
+    "total_plays": 3,
+    "unique_tracks": 1,
+    "unresolved_plays": 0,
+    "monthly_plays": [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "top_tracks": [{"name": "Northbound", "artist_name": "The Signals", "plays": 3}],
+    "top_artists": [{"name": "The Signals", "plays": 3}],
+    "top_albums": [{
+      "name": "Night Routes",
+      "artist_name": "The Signals",
+      "plays": 3,
+      "cover_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="
+    }]
+  }
+}
+JSON
+```
+
+#### Covers
+
+- Track and album rankings may include `cover_base64`. The plugin omits unavailable covers, covers of 1 MiB or more, and covers that would put the request over budget. The service accepts JPEG and PNG under 1 MiB after base64 decoding. Check that each dimension is between 1 and 2048 pixels with `image.DecodeConfig` before decoding the pixels. [Go image docs](https://pkg.go.dev/image#hdr-Security_Considerations)
+- Re-encode every accepted cover from its pixels, discarding source metadata and trailing data. Downsize as needed to fit 128 KiB while preserving aspect ratio. Omit any cover that fails validation or cannot fit after resizing and keep the report.
+
+### Export
 
 The service builds this JSON export envelope from the stored rows.
 
@@ -84,13 +136,15 @@ The service builds this JSON export envelope from the stored rows.
 }
 ```
 
-`first_play_unix` is Unix milliseconds or `null` when unavailable. `monthly_plays` runs from January through December. Ranking arrays use stored rank order, with empty arrays for empty rankings. Include `artist_name` for tracks and albums when available.
+`first_play_unix` is Unix milliseconds or `null` when unavailable. `monthly_plays` runs from January through December, with December always zero. Ranking arrays use stored rank order, with empty arrays for empty rankings. Include `artist_name` for tracks and albums when available.
 
-Serve the page at `GET /wrapped/{listenerUUID}/{year}` and exports under the same path.
+- HTML page at `GET /wrapped/{listenerUUID}/{year}`.
+- JSON export at `GET /api/v1/reports/{listenerUUID}/{year}/report.json`.
+- CSV export at `GET /api/v1/reports/{listenerUUID}/{year}/report.csv`.
 
 ## Cards
 
-The v1 overview card headlines total recorded plays.
+The v1 overview card headlines total recorded plays. [Wrapped card design](https://gist.github.com/ninedraft/27c27648b2b4a13ebcb99217935ced22)
 
 ## Storage
 
@@ -147,11 +201,11 @@ CREATE TABLE report_rankings (
 CREATE INDEX report_rankings_cover_blob_idx ON report_rankings (cover_blob_id);
 ```
 
-Use `NULL` for an unavailable first play. Validate the timezone and check that any first play falls in the report year in that timezone. Require monthly counts to sum to total plays and ranks to follow play count.
+Use `NULL` for an unavailable first play. Validate the timezone and check that any first play falls within the report window. Require monthly counts to sum to total plays, December to be zero, and ranks to follow play count.
 
 Resolve the listener and upsert the report in one transaction. Replace its month and ranking rows only if the report is new or its generation time is strictly newer. Read the report and its child rows in one read transaction for pages and exports.
 
-Use the raw SHA-256 digest of the stored bytes as `blobs.id`. Validate the cover and reuse an existing blob with the same digest. Write blobs and ranking references in the report transaction. Remove a blob when its last ranking reference is removed. Serve covers under the report's access rules.
+Use the raw SHA-256 digest of the re-encoded bytes as `blobs.id` and derive `mimetype` from the output format. Reuse an existing blob with the same digest. Write blobs and ranking references in the report transaction. Remove a blob when its last ranking reference is removed. Serve covers under the report's access rules.
 
 ## Dependencies
 
@@ -161,7 +215,11 @@ Use the raw SHA-256 digest of the stored bytes as `blobs.id`. Validate the cover
 - Storage uses `database/sql` with `github.com/ncruces/go-sqlite3` v0.39.0. The driver bundles a Wasm build of SQLite translated to Go.
 - `sqlc` generates typed Go query methods from SQLite SQL for `database/sql`. Enable `emit_prepared_queries` for the read query set and initialize it with the generated `Prepare` function. [sqlc](https://sqlc.dev/) · [Prepared queries](https://docs.sqlc.dev/en/latest/howto/prepared_query.html)
 
-Pin `sqlc` and other linter and code generator versions under `[tools]` in `mise.toml`. Install them with `mise install` and run them with `mise exec -- <command>`. [mise tool configuration](https://mise.jdx.dev/dev-tools/)
+Pin `sqlc` and other linter and code generator versions under `[tools]` in `mise.toml`. Install them with `mise install` and run them with `mise exec -- <command>`. [mise tool configuration](https://mise.jdx.dev/dev-tools/). Use mise lock file and always pin exact versions.
+
+### Useful Go packages
+
+- `golang.org/x/exp/collection` provides experimental generic collections. The `set` subpackage can deduplicate track IDs during report generation. [Go package docs](https://pkg.go.dev/golang.org/x/exp/collection)
 
 ### SQLite extensions
 
