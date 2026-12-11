@@ -6,6 +6,7 @@ require (
 	github.com/navidrome/navidrome/plugins/pdk/go v0.0.0-20261129194128-b2debbb31c4c
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/pressly/goose/v3 v3.30.2
+	github.com/stretchr/testify v1.12.1
 )
 
 require (
@@ -16,7 +17,6 @@ require (
 	github.com/ncruces/julianday v1.0.0 // indirect
 	github.com/ninedraft/stdcmd v0.0.0-20261107092916-21e45a1732bb // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
-	github.com/stretchr/testify v1.12.1 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/sync v0.25.0 // indirect

@@ -30,6 +30,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteReportRankingsStmt, err = db.PrepareContext(ctx, deleteReportRankings); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteReportRankings: %w", err)
 	}
+	if q.deleteUnreferencedCoverStmt, err = db.PrepareContext(ctx, deleteUnreferencedCover); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteUnreferencedCover: %w", err)
+	}
 	if q.getListenerUUIDStmt, err = db.PrepareContext(ctx, getListenerUUID); err != nil {
 		return nil, fmt.Errorf("error preparing query GetListenerUUID: %w", err)
 	}
@@ -38,6 +41,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.getReportCoverStmt, err = db.PrepareContext(ctx, getReportCover); err != nil {
 		return nil, fmt.Errorf("error preparing query GetReportCover: %w", err)
+	}
+	if q.insertCoverBlobStmt, err = db.PrepareContext(ctx, insertCoverBlob); err != nil {
+		return nil, fmt.Errorf("error preparing query InsertCoverBlob: %w", err)
 	}
 	if q.insertListenerStmt, err = db.PrepareContext(ctx, insertListener); err != nil {
 		return nil, fmt.Errorf("error preparing query InsertListener: %w", err)
@@ -72,6 +78,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing deleteReportRankingsStmt: %w", cerr)
 		}
 	}
+	if q.deleteUnreferencedCoverStmt != nil {
+		if cerr := q.deleteUnreferencedCoverStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteUnreferencedCoverStmt: %w", cerr)
+		}
+	}
 	if q.getListenerUUIDStmt != nil {
 		if cerr := q.getListenerUUIDStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getListenerUUIDStmt: %w", cerr)
@@ -85,6 +96,11 @@ func (q *Queries) Close() error {
 	if q.getReportCoverStmt != nil {
 		if cerr := q.getReportCoverStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getReportCoverStmt: %w", cerr)
+		}
+	}
+	if q.insertCoverBlobStmt != nil {
+		if cerr := q.insertCoverBlobStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing insertCoverBlobStmt: %w", cerr)
 		}
 	}
 	if q.insertListenerStmt != nil {
@@ -154,35 +170,39 @@ func (q *Queries) queryRow(ctx context.Context, stmt *sql.Stmt, query string, ar
 }
 
 type Queries struct {
-	db                       DBTX
-	tx                       *sql.Tx
-	deleteReportMonthsStmt   *sql.Stmt
-	deleteReportRankingsStmt *sql.Stmt
-	getListenerUUIDStmt      *sql.Stmt
-	getReportStmt            *sql.Stmt
-	getReportCoverStmt       *sql.Stmt
-	insertListenerStmt       *sql.Stmt
-	insertReportMonthStmt    *sql.Stmt
-	insertReportRankingStmt  *sql.Stmt
-	listReportMonthsStmt     *sql.Stmt
-	listReportRankingsStmt   *sql.Stmt
-	upsertReportStmt         *sql.Stmt
+	db                          DBTX
+	tx                          *sql.Tx
+	deleteReportMonthsStmt      *sql.Stmt
+	deleteReportRankingsStmt    *sql.Stmt
+	deleteUnreferencedCoverStmt *sql.Stmt
+	getListenerUUIDStmt         *sql.Stmt
+	getReportStmt               *sql.Stmt
+	getReportCoverStmt          *sql.Stmt
+	insertCoverBlobStmt         *sql.Stmt
+	insertListenerStmt          *sql.Stmt
+	insertReportMonthStmt       *sql.Stmt
+	insertReportRankingStmt     *sql.Stmt
+	listReportMonthsStmt        *sql.Stmt
+	listReportRankingsStmt      *sql.Stmt
+	upsertReportStmt            *sql.Stmt
 }
 
 func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 	return &Queries{
-		db:                       tx,
-		tx:                       tx,
-		deleteReportMonthsStmt:   q.deleteReportMonthsStmt,
-		deleteReportRankingsStmt: q.deleteReportRankingsStmt,
-		getListenerUUIDStmt:      q.getListenerUUIDStmt,
-		getReportStmt:            q.getReportStmt,
-		getReportCoverStmt:       q.getReportCoverStmt,
-		insertListenerStmt:       q.insertListenerStmt,
-		insertReportMonthStmt:    q.insertReportMonthStmt,
-		insertReportRankingStmt:  q.insertReportRankingStmt,
-		listReportMonthsStmt:     q.listReportMonthsStmt,
-		listReportRankingsStmt:   q.listReportRankingsStmt,
-		upsertReportStmt:         q.upsertReportStmt,
+		db:                          tx,
+		tx:                          tx,
+		deleteReportMonthsStmt:      q.deleteReportMonthsStmt,
+		deleteReportRankingsStmt:    q.deleteReportRankingsStmt,
+		deleteUnreferencedCoverStmt: q.deleteUnreferencedCoverStmt,
+		getListenerUUIDStmt:         q.getListenerUUIDStmt,
+		getReportStmt:               q.getReportStmt,
+		getReportCoverStmt:          q.getReportCoverStmt,
+		insertCoverBlobStmt:         q.insertCoverBlobStmt,
+		insertListenerStmt:          q.insertListenerStmt,
+		insertReportMonthStmt:       q.insertReportMonthStmt,
+		insertReportRankingStmt:     q.insertReportRankingStmt,
+		listReportMonthsStmt:        q.listReportMonthsStmt,
+		listReportRankingsStmt:      q.listReportRankingsStmt,
+		upsertReportStmt:            q.upsertReportStmt,
 	}
 }

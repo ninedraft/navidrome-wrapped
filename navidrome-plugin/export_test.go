@@ -1,5 +1,7 @@
 package main
 
+type WrappedPlugin = wrappedPlugin
+
 var ResolveRefresh = resolveRefresh
 var FetchScrobbles = fetchScrobbles
 var ResolveTracks = resolveTracks

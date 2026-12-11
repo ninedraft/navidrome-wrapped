@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -43,7 +44,8 @@ func (upload reportUpload) save(ctx context.Context, pool *sql.DB, row db.Upsert
 	if err := q.DeleteReportMonths(ctx, key); err != nil {
 		return fmt.Errorf("clear previous report months: %w", err)
 	}
-	if err := q.DeleteReportRankings(ctx, db.DeleteReportRankingsParams(key)); err != nil {
+	previousCovers, err := q.DeleteReportRankings(ctx, db.DeleteReportRankingsParams(key))
+	if err != nil {
 		return fmt.Errorf("clear previous report rankings: %w", err)
 	}
 	for i, plays := range upload.Report.MonthlyPlays {
@@ -55,12 +57,30 @@ func (upload reportUpload) save(ctx context.Context, pool *sql.DB, row db.Upsert
 	}
 	for _, group := range upload.Report.rankings() {
 		for i, entry := range group.entries {
-			if err := q.InsertReportRanking(ctx, db.InsertReportRankingParams{
+			ranking := db.InsertReportRankingParams{
 				ListenerUUID: row.ListenerUUID, Year: row.Year, Kind: group.kind, Rank: int64(i + 1),
 				Name: *entry.Name, ArtistName: entry.ArtistName.NullString, Plays: entry.Plays,
-			}); err != nil {
+			}
+			if cover := entry.cover; cover != nil {
+				digest := sha256.Sum256(cover.data)
+				if err := q.InsertCoverBlob(ctx, db.InsertCoverBlobParams{
+					ID: digest[:], Mimetype: cover.mimeType, Blob: cover.data,
+				}); err != nil {
+					return fmt.Errorf("write cover for report %s rank %d: %w", group.kind, i+1, err)
+				}
+				ranking.CoverBlobID = digest[:]
+			}
+			if err := q.InsertReportRanking(ctx, ranking); err != nil {
 				return fmt.Errorf("write report %s rank %d: %w", group.kind, i+1, err)
 			}
+		}
+	}
+	for _, id := range previousCovers {
+		if id == nil {
+			continue
+		}
+		if err := q.DeleteUnreferencedCover(ctx, id); err != nil {
+			return fmt.Errorf("remove unreferenced report cover %x: %w", id, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

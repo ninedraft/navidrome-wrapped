@@ -24,8 +24,9 @@ func (q *Queries) DeleteReportMonths(ctx context.Context, arg DeleteReportMonths
 	return err
 }
 
-const deleteReportRankings = `-- name: DeleteReportRankings :exec
+const deleteReportRankings = `-- name: DeleteReportRankings :many
 DELETE FROM report_rankings WHERE listener_uuid = ? AND year = ?
+RETURNING cover_blob_id
 `
 
 type DeleteReportRankingsParams struct {
@@ -33,8 +34,38 @@ type DeleteReportRankingsParams struct {
 	Year         int64
 }
 
-func (q *Queries) DeleteReportRankings(ctx context.Context, arg DeleteReportRankingsParams) error {
-	_, err := q.exec(ctx, q.deleteReportRankingsStmt, deleteReportRankings, arg.ListenerUUID, arg.Year)
+func (q *Queries) DeleteReportRankings(ctx context.Context, arg DeleteReportRankingsParams) ([][]byte, error) {
+	rows, err := q.query(ctx, q.deleteReportRankingsStmt, deleteReportRankings, arg.ListenerUUID, arg.Year)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var cover_blob_id []byte
+		if err := rows.Scan(&cover_blob_id); err != nil {
+			return nil, err
+		}
+		items = append(items, cover_blob_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteUnreferencedCover = `-- name: DeleteUnreferencedCover :exec
+DELETE FROM blobs
+WHERE id = ? AND NOT EXISTS (
+    SELECT 1 FROM report_rankings WHERE cover_blob_id = blobs.id
+)
+`
+
+func (q *Queries) DeleteUnreferencedCover(ctx context.Context, id []byte) error {
+	_, err := q.exec(ctx, q.deleteUnreferencedCoverStmt, deleteUnreferencedCover, id)
 	return err
 }
 
@@ -47,6 +78,23 @@ func (q *Queries) GetListenerUUID(ctx context.Context, navidromeUsername string)
 	var listener_uuid string
 	err := row.Scan(&listener_uuid)
 	return listener_uuid, err
+}
+
+const insertCoverBlob = `-- name: InsertCoverBlob :exec
+INSERT INTO blobs (id, mimetype, blob)
+VALUES (?, ?, ?)
+ON CONFLICT (id) DO NOTHING
+`
+
+type InsertCoverBlobParams struct {
+	ID       []byte
+	Mimetype string
+	Blob     []byte
+}
+
+func (q *Queries) InsertCoverBlob(ctx context.Context, arg InsertCoverBlobParams) error {
+	_, err := q.exec(ctx, q.insertCoverBlobStmt, insertCoverBlob, arg.ID, arg.Mimetype, arg.Blob)
+	return err
 }
 
 const insertListener = `-- name: InsertListener :exec
@@ -87,8 +135,8 @@ func (q *Queries) InsertReportMonth(ctx context.Context, arg InsertReportMonthPa
 }
 
 const insertReportRanking = `-- name: InsertReportRanking :exec
-INSERT INTO report_rankings (listener_uuid, year, kind, rank, name, artist_name, plays)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO report_rankings (listener_uuid, year, kind, rank, name, artist_name, plays, cover_blob_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertReportRankingParams struct {
@@ -99,6 +147,7 @@ type InsertReportRankingParams struct {
 	Name         string
 	ArtistName   sql.NullString
 	Plays        int64
+	CoverBlobID  []byte
 }
 
 func (q *Queries) InsertReportRanking(ctx context.Context, arg InsertReportRankingParams) error {
@@ -110,6 +159,7 @@ func (q *Queries) InsertReportRanking(ctx context.Context, arg InsertReportRanki
 		arg.Name,
 		arg.ArtistName,
 		arg.Plays,
+		arg.CoverBlobID,
 	)
 	return err
 }

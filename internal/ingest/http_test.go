@@ -1,10 +1,15 @@
 package ingest_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -238,6 +243,93 @@ func TestUploadCommitsWithInvalidCover(t *testing.T) {
 				t.Fatal("expected the report and rankings to commit without a cover")
 			}
 		})
+	}
+}
+
+func TestUploadCoverReplacement(t *testing.T) {
+	t.Parallel()
+
+	route, pool := newUploadRoute(t)
+	makeCover := func(gray uint8) []byte {
+		t.Helper()
+		pixel := image.NewGray(image.Rect(0, 0, 1, 1))
+		pixel.SetGray(0, 0, color.Gray{Y: gray})
+		var data bytes.Buffer
+		if err := png.Encode(&data, pixel); err != nil {
+			t.Fatal(err)
+		}
+		return data.Bytes()
+	}
+	coverField := func(data []byte) string {
+		return `"cover_base64":` + strconv.Quote(base64.StdEncoding.EncodeToString(data))
+	}
+	withAlbumCover := func(data []byte) string {
+		return strings.Replace(validUpload, `"cover_base64":"AA=="`, coverField(data), 1)
+	}
+	checkUpload := func(body string, status int) {
+		t.Helper()
+		response := post(t.Context(), route, body, authorization, "application/json")
+		if response.Code != status {
+			t.Fatalf("got %d, want %d: %s", response.Code, status, response.Body)
+		}
+	}
+	checkBlobCount := func(want int) {
+		t.Helper()
+		var count int
+		if err := pool.QueryRowContext(t.Context(), "SELECT count(*) FROM blobs").Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != want {
+			t.Fatalf("found %d cover blobs, want %d", count, want)
+		}
+	}
+
+	shared, orphan := makeCover(30), makeCover(60)
+	body := strings.Replace(withAlbumCover(shared), `"name":"First",`, `"name":"First",`+
+		coverField(append(bytes.Clone(shared), []byte("trailing data")...))+",", 1)
+	body = strings.Replace(body, `"name":"Second",`, `"name":"Second",`+coverField(orphan)+",", 1)
+	checkUpload(body, http.StatusNoContent)
+	checkBlobCount(2)
+	q := db.New(pool)
+	initial := readSnapshot(t, q, 2026)
+	sharedID, orphanID := sha256.Sum256(shared), sha256.Sum256(orphan)
+	for i, want := range [][]byte{sharedID[:], nil, sharedID[:], orphanID[:]} {
+		if got := initial.rankings[i].CoverBlobID; !bytes.Equal(got, want) {
+			t.Fatalf("ranking %d cover = %x, want %x", i, got, want)
+		}
+	}
+	pastYear := strings.NewReplacer(`"year":2026`, `"year":2025`, `"2026-`, `"2025-`)
+	checkUpload(pastYear.Replace(withAlbumCover(shared)), http.StatusNoContent)
+	checkBlobCount(2)
+
+	newCover := makeCover(90)
+	newImageUpload := withAlbumCover(newCover)
+	checkUpload(newImageUpload, http.StatusNoContent)
+	checkUpload(strings.Replace(newImageUpload, "04:00:00Z", "03:59:59.999Z", 1), http.StatusNoContent)
+	checkBlobCount(2)
+	if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, initial) {
+		t.Fatal("equal or stale upload changed the snapshot")
+	}
+
+	if _, err := pool.ExecContext(t.Context(), `CREATE TRIGGER fail_album BEFORE INSERT ON report_rankings
+		WHEN NEW.kind = 'album' BEGIN SELECT RAISE(ABORT, 'forced write failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	failed := strings.Replace(newImageUpload, "04:00:00Z", "04:00:00.002Z", 1)
+	checkUpload(failed, http.StatusInternalServerError)
+	checkBlobCount(2)
+	if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, initial) {
+		t.Fatal("failed replacement changed the snapshot")
+	}
+
+	checkUpload(emptyUpload, http.StatusNoContent)
+	checkBlobCount(1)
+	other := readSnapshot(t, q, 2025)
+	blob, err := q.GetReportCover(t.Context(), db.GetReportCoverParams{
+		ID: sharedID[:], ListenerUUID: other.report.ListenerUUID, Year: 2025, NavidromeUsername: "sam",
+	})
+	if err != nil || blob.Mimetype != "image/png" || !bytes.Equal(blob.Blob, shared) {
+		t.Fatalf("shared cover after replacement: MIME %q, bytes %x, error %v", blob.Mimetype, blob.Blob, err)
 	}
 }
 

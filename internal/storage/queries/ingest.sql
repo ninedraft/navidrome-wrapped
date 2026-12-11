@@ -23,12 +23,24 @@ WHERE excluded.generated_at_unix > reports.generated_at_unix;
 -- name: DeleteReportMonths :exec
 DELETE FROM report_months WHERE listener_uuid = ? AND year = ?;
 
--- name: DeleteReportRankings :exec
-DELETE FROM report_rankings WHERE listener_uuid = ? AND year = ?;
+-- name: DeleteReportRankings :many
+DELETE FROM report_rankings WHERE listener_uuid = ? AND year = ?
+RETURNING cover_blob_id;
 
 -- name: InsertReportMonth :exec
 INSERT INTO report_months (listener_uuid, year, month, plays) VALUES (?, ?, ?, ?);
 
 -- name: InsertReportRanking :exec
-INSERT INTO report_rankings (listener_uuid, year, kind, rank, name, artist_name, plays)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO report_rankings (listener_uuid, year, kind, rank, name, artist_name, plays, cover_blob_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: InsertCoverBlob :exec
+INSERT INTO blobs (id, mimetype, blob)
+VALUES (?, ?, ?)
+ON CONFLICT (id) DO NOTHING;
+
+-- name: DeleteUnreferencedCover :exec
+DELETE FROM blobs
+WHERE id = ? AND NOT EXISTS (
+    SELECT 1 FROM report_rankings WHERE cover_blob_id = blobs.id
+);
