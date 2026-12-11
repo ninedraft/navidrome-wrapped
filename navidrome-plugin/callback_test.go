@@ -2,8 +2,10 @@ package main_test
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"log/slog"
 	"net/http"
@@ -82,14 +84,22 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	if err := png.Encode(&cover, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
 		t.Fatal(err)
 	}
+	var albumCover bytes.Buffer
+	if err := jpeg.Encode(&albumCover, image.NewGray(image.Rect(0, 0, 1, 1)), nil); err != nil {
+		t.Fatal(err)
+	}
 	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=mf-track&u=alice").
 		Return("image/png", cover.Bytes(), nil).Once()
+	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=al-album&u=alice").
+		Return("image/jpeg", albumCover.Bytes(), nil).Once()
 	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=mf-track&u=bob").
 		Return("", nil, nil).Once()
+	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=al-album&u=bob").
+		Return("image/png", []byte("invalid cover"), nil).Once()
 	for _, user := range users {
 		host.ScrobbleRetrieverMock.On("GetScrobbles", user.UserName, bounds).Return(plays, nil, nil).Once()
 		host.MatcherMock.On("MatchSongs", song, host.MatchOptions{Username: user.UserName}).
-			Return([]*types.Track{{ID: "track", Title: "Last November play"}}, nil).Once()
+			Return([]*types.Track{{ID: "track", Title: "Last November play", AlbumID: "album", Album: "Album"}}, nil).Once()
 	}
 	next := bounds
 	next.Offset = 1
@@ -113,20 +123,24 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 			}
 		}).Times(3)
 
+	get := func(path, username string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+		req.Header.Set("Remote-User", username)
+		res := httptest.NewRecorder()
+		mux.ServeHTTP(res, req)
+		if res.Code != status {
+			t.Fatalf("GET %s for %q returned %d, want %d", path, username, res.Code, status)
+		}
+		return res
+	}
 	read := func(username string) []byte {
 		t.Helper()
 		id, err := queries.GetListenerUUID(ctx, username)
 		if err != nil {
 			t.Fatal(err)
 		}
-		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/reports/"+id+"/2025/report.json", nil)
-		req.Header.Set("Remote-User", username)
-		res := httptest.NewRecorder()
-		mux.ServeHTTP(res, req)
-		if res.Code != http.StatusOK {
-			t.Fatalf("read report for %q returned %d: %s", username, res.Code, res.Body)
-		}
-		return res.Body.Bytes()
+		return get("/api/v1/reports/"+id+"/2025/report.json", username, http.StatusOK).Body.Bytes()
 	}
 	callback := scheduler.SchedulerCallbackRequest{ScheduleID: "on-load"}
 	if err := plugin.OnCallback(callback); err != nil {
@@ -143,8 +157,24 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rankings) != 1 || len(rankings[0].CoverBlobID) == 0 {
-		t.Fatal("track cover was not stored")
+	if len(rankings) != 2 || rankings[0].Kind != "album" || rankings[1].Kind != "track" {
+		t.Fatal("expected one album and one track ranking")
+	}
+	page := get("/wrapped/"+aliceID+"/2025", "alice", http.StatusOK).Body.Bytes()
+	for i, mimeType := range []string{"image/jpeg", "image/png"} {
+		entry := rankings[i]
+		if len(entry.CoverBlobID) == 0 {
+			t.Fatalf("%s cover was not stored", entry.Kind)
+		}
+		path := "/api/v1/reports/" + aliceID + "/2025/covers/" + hex.EncodeToString(entry.CoverBlobID)
+		if !bytes.Contains(page, []byte(`src="`+path+`"`)) {
+			t.Errorf("owner's report is missing the %s cover", entry.Kind)
+		}
+		res := get(path, "alice", http.StatusOK)
+		if got := res.Header().Get("Content-Type"); got != mimeType {
+			t.Errorf("%s cover Content-Type = %q, want %q", entry.Kind, got, mimeType)
+		}
+		get(path, "bob", http.StatusNotFound)
 	}
 	for _, report := range [][]byte{alice, bob} {
 		if !bytes.Contains(report, []byte(`"total_plays":1`)) || !bytes.Contains(report, []byte("Last November play")) {
