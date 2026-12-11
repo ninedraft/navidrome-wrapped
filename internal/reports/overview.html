@@ -14,6 +14,9 @@
     dd { margin: 0; font-size: 1.25rem; font-weight: 650 }
     nav { padding-top: 1rem; border-top: 1px solid #bac9c1 }
     a { color: #14573c; text-underline-offset: .2em }
+    .rankings { padding-inline-start: 1.5rem; overflow-wrap: anywhere }
+    .rankings > li { margin-block: .5rem }
+    .rankings img { width: 3rem; height: 3rem; object-fit: contain; vertical-align: middle; margin-inline-end: .5rem }
   </style>
 </head>
 <body>
@@ -24,6 +27,28 @@
       <div><dt>Unique tracks</dt><dd>{{.Report.UniqueTracks}}</dd></div>
       <div><dt>Unresolved plays</dt><dd>{{.Report.UnresolvedPlays}}</dd></div>
     </dl>
+    {{with .Report.TopTracks}}
+    <h2>Top tracks</h2>
+    <ol class="rankings">
+      {{range .}}
+      <li>
+        {{with .CoverDigest}}<img src="/api/v1/reports/{{$.ListenerUUID}}/{{$.Year}}/covers/{{.}}" alt="" loading="lazy">{{end}}
+        {{.Name}}{{with .ArtistName}}{{if .}} · {{.}}{{end}}{{end}} · {{.Plays}} plays
+      </li>
+      {{end}}
+    </ol>
+    {{end}}
+    {{with .Report.TopAlbums}}
+    <h2>Top albums</h2>
+    <ol class="rankings">
+      {{range .}}
+      <li>
+        {{with .CoverDigest}}<img src="/api/v1/reports/{{$.ListenerUUID}}/{{$.Year}}/covers/{{.}}" alt="" loading="lazy">{{end}}
+        {{.Name}}{{with .ArtistName}}{{if .}} · {{.}}{{end}}{{end}} · {{.Plays}} plays
+      </li>
+      {{end}}
+    </ol>
+    {{end}}
     <nav aria-label="Report downloads">
       <a href="/api/v1/reports/{{.ListenerUUID}}/{{.Year}}/report.json">Download JSON</a>
       <a href="/api/v1/reports/{{.ListenerUUID}}/{{.Year}}/report.csv">Download CSV</a>

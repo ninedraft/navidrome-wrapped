@@ -155,12 +155,13 @@ The service builds this JSON export envelope from the stored rows.
 - HTML page at `GET /wrapped/{listenerUUID}/{year}`.
 - JSON export at `GET /api/v1/reports/{listenerUUID}/{year}/report.json`.
 - CSV export at `GET /api/v1/reports/{listenerUUID}/{year}/report.csv`.
+- Cover image at `GET /api/v1/reports/{listenerUUID}/{year}/covers/{digest}`, where `digest` is the lowercase hexadecimal SHA-256 digest of the stored bytes. The authenticated listener can fetch a cover only if a ranking in that report references it. The response uses the stored MIME type and `Cache-Control: private, no-store`.
 
 The CSV columns are `section,key,value,rank,name,artist_name,plays`. Report fields use `report` rows with a key and value. The `generated_at_unix` and `first_play_unix` values use Unix milliseconds, with a blank value for a missing first play. Monthly counts use `month` rows with keys 1 through 12 and a play count. Rankings use `track`, `artist`, and `album` rows with a one-based rank. The CSV prefixes ranking text that could be interpreted as a spreadsheet formula with an apostrophe.
 
 ## Cards
 
-The v1 overview card headlines total recorded plays. [Wrapped card design](https://gist.github.com/ninedraft/27c27648b2b4a13ebcb99217935ced22)
+The v1 overview card headlines total recorded plays. Track and album rankings display cover images when stored. [Wrapped card design](https://gist.github.com/ninedraft/27c27648b2b4a13ebcb99217935ced22)
 
 ## Storage
 

@@ -1,9 +1,14 @@
 package reports_test
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/csv"
 	"encoding/json/v2"
 	"fmt"
+	"image"
+	"image/png"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -80,8 +85,16 @@ func TestPrivateReports(t *testing.T) {
 		}
 		return id
 	}
-	ownerID := upload("sam", listening)
+	var cover bytes.Buffer
+	if err := png.Encode(&cover, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(cover.Bytes())
+	withCovers := strings.ReplaceAll(listening, `"plays":2}`, `"plays":2,"cover_base64":"`+encoded+`"}`)
+	withCovers = strings.ReplaceAll(withCovers, `"artist_name":"","plays":3}`, `"artist_name":"","plays":3,"cover_base64":"`+encoded+`"}`)
+	ownerID := upload("sam", withCovers)
 	emptyID := upload("pat", empty)
+	sharedID := upload("quinn", withCovers)
 
 	get := func(t *testing.T, path string, status int, users ...string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -121,6 +134,43 @@ func TestPrivateReports(t *testing.T) {
 			if !strings.Contains(res.Body.String(), text) {
 				t.Errorf("overview missing %q", text)
 			}
+		}
+	})
+	t.Run("covers", func(t *testing.T) {
+		t.Parallel()
+
+		var count int
+		var stored []byte
+		err := pool.QueryRowContext(t.Context(), "SELECT (SELECT count(*) FROM blobs), blob FROM blobs LIMIT 1").Scan(&count, &stored)
+		if err != nil || count != 1 {
+			t.Fatalf("want one shared cover blob, got %d: %v", count, err)
+		}
+		digest := fmt.Sprintf("%x", sha256.Sum256(stored))
+		ownerCoverPath := exportBase + "covers/" + digest
+		sharedCoverPath := strings.Replace(ownerCoverPath, ownerID, sharedID, 1)
+
+		for _, tc := range []struct{ user, overview, cover string }{
+			{"sam", overviewPath, ownerCoverPath},
+			{"quinn", "/wrapped/" + sharedID + "/2026", sharedCoverPath},
+		} {
+			page := get(t, tc.overview, http.StatusOK, tc.user)
+			if html := page.Body.String(); strings.Count(html, `src="`+tc.cover+`"`) != 2 || strings.Count(html, "<img ") != 2 {
+				t.Errorf("overview for %s should show one track cover and one album cover", tc.user)
+			}
+			res := get(t, tc.cover, http.StatusOK, tc.user)
+			if res.Header().Get("Content-Type") != "image/png" || res.Header().Get("X-Content-Type-Options") != "nosniff" || !bytes.Equal(res.Body.Bytes(), stored) {
+				t.Errorf("cover for %s did not return the stored PNG with image headers", tc.user)
+			}
+		}
+
+		get(t, ownerCoverPath, http.StatusUnauthorized)
+		get(t, ownerCoverPath, http.StatusUnauthorized, "sam", "quinn")
+		get(t, ownerCoverPath, http.StatusNotFound, "quinn")
+		get(t, sharedCoverPath, http.StatusNotFound, "sam")
+		get(t, strings.Replace(ownerCoverPath, ownerID, emptyID, 1), http.StatusNotFound, "pat")
+		get(t, strings.Replace(ownerCoverPath, "/2026/", "/2025/", 1), http.StatusNotFound, "sam")
+		for _, invalid := range []string{"abc", strings.ToUpper(digest), strings.Repeat("z", 64), strings.Repeat("0", 64)} {
+			get(t, exportBase+"covers/"+invalid, http.StatusNotFound, "sam")
 		}
 	})
 	t.Run("JSON", func(t *testing.T) {

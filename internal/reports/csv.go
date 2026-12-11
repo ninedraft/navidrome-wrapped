@@ -18,7 +18,7 @@ func writeCSV(w io.Writer, data snapshot) error {
 	rows := [][]string{
 		{"section", "key", "value", "rank", "name", "artist_name", "plays"},
 		{"report", "schema_version", strconv.FormatInt(data.SchemaVersion, 10), "", "", "", ""},
-		{"report", "listener_uuid", data.ListenerUUID.String(), "", "", "", ""},
+		{"report", "listener_uuid", data.ListenerUUID, "", "", "", ""},
 		{"report", "year", strconv.FormatInt(data.Year, 10), "", "", "", ""},
 		{"report", "generated_at_unix", strconv.FormatInt(data.GeneratedAt.UnixMilli(), 10), "", "", "", ""},
 		{"report", "timezone", r.Timezone, "", "", "", ""},

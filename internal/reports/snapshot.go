@@ -3,16 +3,16 @@ package reports
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"time"
-	"uuid"
 
 	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
 )
 
 type snapshot struct {
 	SchemaVersion int64     `json:"schema_version"`
-	ListenerUUID  uuid.UUID `json:"listener_uuid"`
+	ListenerUUID  string    `json:"listener_uuid"`
 	Year          int64     `json:"year"`
 	GeneratedAt   time.Time `json:"generated_at"`
 	Report        report    `json:"report"`
@@ -31,10 +31,11 @@ type report struct {
 }
 
 type ranking struct {
-	Name       string  `json:"name"`
-	ArtistName *string `json:"artist_name,omitzero"`
-	Plays      int64   `json:"plays"`
-	Rank       int64   `json:"-"`
+	Name        string  `json:"name"`
+	ArtistName  *string `json:"artist_name,omitzero"`
+	Plays       int64   `json:"plays"`
+	Rank        int64   `json:"-"`
+	CoverDigest string  `json:"-"`
 }
 
 type source struct {
@@ -42,7 +43,7 @@ type source struct {
 	queries *db.Queries
 }
 
-func (s source) load(ctx context.Context, listener uuid.UUID, year int64, username string) (snapshot, error) {
+func (s source) load(ctx context.Context, key db.GetReportParams) (snapshot, error) {
 	tx, err := s.pool.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return snapshot{}, fmt.Errorf("begin report read: %w", err)
@@ -50,7 +51,6 @@ func (s source) load(ctx context.Context, listener uuid.UUID, year int64, userna
 	defer func() { _ = tx.Rollback() }()
 
 	q := s.queries.WithTx(tx)
-	key := db.GetReportParams{ListenerUUID: listener.String(), Year: year, NavidromeUsername: username}
 	header, err := q.GetReport(ctx, key)
 	if err != nil {
 		return snapshot{}, fmt.Errorf("get report header: %w", err)
@@ -80,7 +80,7 @@ func (s source) load(ctx context.Context, listener uuid.UUID, year int64, userna
 		r.MonthlyPlays[month.Month-1] = month.Plays
 	}
 	for _, row := range rankings {
-		entry := ranking{Name: row.Name, Plays: row.Plays, Rank: row.Rank}
+		entry := ranking{Name: row.Name, Plays: row.Plays, Rank: row.Rank, CoverDigest: hex.EncodeToString(row.CoverBlobID)}
 		if row.ArtistName.Valid && row.Kind != "artist" {
 			entry.ArtistName = new(row.ArtistName.String)
 		}
@@ -95,7 +95,7 @@ func (s source) load(ctx context.Context, listener uuid.UUID, year int64, userna
 	}
 	return snapshot{
 		SchemaVersion: header.SchemaVersion,
-		ListenerUUID:  listener,
+		ListenerUUID:  key.ListenerUUID,
 		Year:          header.Year,
 		GeneratedAt:   time.UnixMilli(header.GeneratedAtUnix).UTC(),
 		Report:        r,

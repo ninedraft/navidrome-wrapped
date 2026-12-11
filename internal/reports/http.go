@@ -2,8 +2,10 @@ package reports
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"html/template"
@@ -32,9 +34,10 @@ func Register(mux *http.ServeMux, pool *sql.DB, queries *db.Queries) {
 		return json.MarshalWrite(w, data)
 	}))
 	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/report.csv", s.serve("text/csv; charset=utf-8", "report.csv", writeCSV))
+	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/covers/{digest}", withReportKey(s.serveCover))
 }
 
-func (s source) serve(contentType, filename string, render func(io.Writer, snapshot) error) http.HandlerFunc {
+func withReportKey(serve func(http.ResponseWriter, *http.Request, db.GetReportParams)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -55,8 +58,48 @@ func (s source) serve(contentType, filename string, render func(io.Writer, snaps
 			return
 		}
 
+		serve(w, r, db.GetReportParams{ListenerUUID: rawUUID, Year: year, NavidromeUsername: users[0]})
+	}
+}
+
+func (s source) serveCover(w http.ResponseWriter, r *http.Request, key db.GetReportParams) {
+	digest := r.PathValue("digest")
+	if len(digest) != hex.EncodedLen(sha256.Size) || digest != strings.ToLower(digest) {
+		http.NotFound(w, r)
+		return
+	}
+	id, err := hex.DecodeString(digest)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	ctx := r.Context()
+	cover, err := s.queries.GetReportCover(ctx, db.GetReportCoverParams{
+		ID:                id,
+		ListenerUUID:      key.ListenerUUID,
+		Year:              key.Year,
+		NavidromeUsername: key.NavidromeUsername,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "load report cover", "error", err)
+		http.Error(w, "could not load report cover", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", cover.Mimetype)
+	if _, err := w.Write(cover.Blob); err != nil {
+		slog.ErrorContext(ctx, "write report cover", "error", err)
+	}
+}
+
+func (s source) serve(contentType, filename string, render func(io.Writer, snapshot) error) http.HandlerFunc {
+	return withReportKey(func(w http.ResponseWriter, r *http.Request, key db.GetReportParams) {
 		ctx := r.Context()
-		data, err := s.load(ctx, listener, year, users[0])
+		data, err := s.load(ctx, key)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
 			return
@@ -80,5 +123,5 @@ func (s source) serve(contentType, filename string, render func(io.Writer, snaps
 		if _, err := body.WriteTo(w); err != nil {
 			slog.ErrorContext(ctx, "write report response", "error", err)
 		}
-	}
+	})
 }
