@@ -220,7 +220,7 @@ CREATE INDEX report_rankings_cover_blob_idx ON report_rankings (cover_blob_id);
 
 Use `NULL` for an unavailable first play. Validate the timezone and check that any first play falls within the report window. Require monthly counts to sum to total plays, December to be zero, and ranks to follow play count.
 
-Before any writes, reject uploads whose `generated_at` exceeds the service clock plus five minutes. Accept the boundary and store generation times as Unix milliseconds. Resolve the listener and upsert the report in one transaction. Replace its month and ranking rows only if the report is new or its generation time is strictly newer. Read the report and its child rows in one read transaction for pages and exports.
+Before any writes, reject uploads whose `generated_at` exceeds the service clock plus five minutes. Accept the boundary and store generation times as Unix milliseconds. After validation, look up the stored generation for the listener and year. Return `204` for equal or older generations before normalizing covers. Normalize covers outside the write transaction, then resolve the listener and conditionally upsert the report in one transaction. Replace its month and ranking rows only if the report is new or its generation time is strictly newer at the time of the upsert. Read the report and its child rows in one read transaction for pages and exports.
 
 Use the raw SHA-256 digest of the re-encoded bytes as `blobs.id` and derive `mimetype` from the output format. Reuse an existing blob with the same digest. Write blobs and ranking references in the report transaction. Remove a blob when its last ranking reference is removed. Serve covers under the report's access rules.
 

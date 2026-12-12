@@ -42,6 +42,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getReportCoverStmt, err = db.PrepareContext(ctx, getReportCover); err != nil {
 		return nil, fmt.Errorf("error preparing query GetReportCover: %w", err)
 	}
+	if q.getReportGenerationStmt, err = db.PrepareContext(ctx, getReportGeneration); err != nil {
+		return nil, fmt.Errorf("error preparing query GetReportGeneration: %w", err)
+	}
 	if q.insertCoverBlobStmt, err = db.PrepareContext(ctx, insertCoverBlob); err != nil {
 		return nil, fmt.Errorf("error preparing query InsertCoverBlob: %w", err)
 	}
@@ -96,6 +99,11 @@ func (q *Queries) Close() error {
 	if q.getReportCoverStmt != nil {
 		if cerr := q.getReportCoverStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getReportCoverStmt: %w", cerr)
+		}
+	}
+	if q.getReportGenerationStmt != nil {
+		if cerr := q.getReportGenerationStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getReportGenerationStmt: %w", cerr)
 		}
 	}
 	if q.insertCoverBlobStmt != nil {
@@ -178,6 +186,7 @@ type Queries struct {
 	getListenerUUIDStmt         *sql.Stmt
 	getReportStmt               *sql.Stmt
 	getReportCoverStmt          *sql.Stmt
+	getReportGenerationStmt     *sql.Stmt
 	insertCoverBlobStmt         *sql.Stmt
 	insertListenerStmt          *sql.Stmt
 	insertReportMonthStmt       *sql.Stmt
@@ -197,6 +206,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getListenerUUIDStmt:         q.getListenerUUIDStmt,
 		getReportStmt:               q.getReportStmt,
 		getReportCoverStmt:          q.getReportCoverStmt,
+		getReportGenerationStmt:     q.getReportGenerationStmt,
 		insertCoverBlobStmt:         q.insertCoverBlobStmt,
 		insertListenerStmt:          q.insertListenerStmt,
 		insertReportMonthStmt:       q.insertReportMonthStmt,

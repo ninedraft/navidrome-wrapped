@@ -80,6 +80,25 @@ func (q *Queries) GetListenerUUID(ctx context.Context, navidromeUsername string)
 	return listener_uuid, err
 }
 
+const getReportGeneration = `-- name: GetReportGeneration :one
+SELECT reports.generated_at_unix
+FROM listeners
+JOIN reports ON reports.listener_uuid = listeners.listener_uuid
+WHERE listeners.navidrome_username = ? AND reports.year = ?
+`
+
+type GetReportGenerationParams struct {
+	NavidromeUsername string
+	Year              int64
+}
+
+func (q *Queries) GetReportGeneration(ctx context.Context, arg GetReportGenerationParams) (int64, error) {
+	row := q.queryRow(ctx, q.getReportGenerationStmt, getReportGeneration, arg.NavidromeUsername, arg.Year)
+	var generated_at_unix int64
+	err := row.Scan(&generated_at_unix)
+	return generated_at_unix, err
+}
+
 const insertCoverBlob = `-- name: InsertCoverBlob :exec
 INSERT INTO blobs (id, mimetype, blob)
 VALUES (?, ?, ?)

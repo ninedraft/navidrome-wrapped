@@ -13,6 +13,18 @@ import (
 
 // save persists a validated upload.
 func (upload reportUpload) save(ctx context.Context, pool *sql.DB) (err error) {
+	generatedAt := upload.GeneratedAt.UnixMilli()
+	storedGeneration, err := db.New(pool).GetReportGeneration(ctx, db.GetReportGenerationParams{
+		NavidromeUsername: upload.Username,
+		Year:              upload.Year,
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("read stored report generation: %w", err)
+	}
+	if err == nil && generatedAt <= storedGeneration {
+		return nil
+	}
+
 	report := upload.Report
 	for _, entries := range [][]ranking{report.TopTracks, report.TopAlbums} {
 		for i := range entries {
@@ -25,7 +37,7 @@ func (upload reportUpload) save(ctx context.Context, pool *sql.DB) (err error) {
 	row := db.UpsertReportParams{
 		Year:            upload.Year,
 		SchemaVersion:   upload.SchemaVersion,
-		GeneratedAtUnix: upload.GeneratedAt.UnixMilli(),
+		GeneratedAtUnix: generatedAt,
 		Timezone:        report.Timezone,
 		TotalPlays:      *report.TotalPlays,
 		UniqueTracks:    *report.UniqueTracks,

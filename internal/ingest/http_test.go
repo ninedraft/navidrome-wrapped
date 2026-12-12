@@ -307,8 +307,15 @@ func TestUploadCoverReplacement(t *testing.T) {
 
 	newCover := makeCover(90)
 	newImageUpload := withAlbumCover(newCover)
-	checkUpload(newImageUpload, http.StatusNoContent)
+	if _, err := pool.ExecContext(t.Context(), `CREATE TRIGGER fail_listener_insert BEFORE INSERT ON listeners
+		BEGIN SELECT RAISE(ABORT, 'unexpected write for stale upload'); END`); err != nil {
+		t.Fatal(err)
+	}
+	checkUpload(strings.Replace(newImageUpload, `"sam"`, `"SAM"`, 1), http.StatusNoContent)
 	checkUpload(strings.Replace(newImageUpload, "04:00:00Z", "03:59:59.999Z", 1), http.StatusNoContent)
+	if _, err := pool.ExecContext(t.Context(), "DROP TRIGGER fail_listener_insert"); err != nil {
+		t.Fatal(err)
+	}
 	checkBlobCount(2)
 	if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, initial) {
 		t.Fatal("equal or stale upload changed the snapshot")
@@ -318,15 +325,27 @@ func TestUploadCoverReplacement(t *testing.T) {
 		WHEN NEW.kind = 'album' BEGIN SELECT RAISE(ABORT, 'forced write failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	failed := strings.Replace(newImageUpload, "04:00:00Z", "04:00:00.002Z", 1)
-	checkUpload(failed, http.StatusInternalServerError)
+	replacement := strings.Replace(newImageUpload, "04:00:00Z", "04:00:00.002Z", 1)
+	checkUpload(replacement, http.StatusInternalServerError)
 	checkBlobCount(2)
 	if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, initial) {
 		t.Fatal("failed replacement changed the snapshot")
 	}
 
-	checkUpload(emptyUpload, http.StatusNoContent)
-	checkBlobCount(1)
+	if _, err := pool.ExecContext(t.Context(), "DROP TRIGGER fail_album"); err != nil {
+		t.Fatal(err)
+	}
+	checkUpload(replacement, http.StatusNoContent)
+	checkBlobCount(2)
+	latest := readSnapshot(t, q, 2026)
+	if len(latest.rankings) != len(initial.rankings) {
+		t.Fatalf("replacement has %d rankings, want %d", len(latest.rankings), len(initial.rankings))
+	}
+	newID := sha256.Sum256(newCover)
+	if got := latest.rankings[0].CoverBlobID; !bytes.Equal(got, newID[:]) {
+		t.Fatalf("replacement album cover = %x, want %x", got, newID)
+	}
+
 	other := readSnapshot(t, q, 2025)
 	blob, err := q.GetReportCover(t.Context(), db.GetReportCoverParams{
 		ID: sharedID[:], ListenerUUID: other.report.ListenerUUID, Year: 2025, NavidromeUsername: "sam",
@@ -421,6 +440,8 @@ func TestUploadSnapshotReplacement(t *testing.T) {
 }
 
 func TestConcurrentUploadsKeepNewestSnapshot(t *testing.T) {
+	t.Parallel()
+
 	route, pool := newUploadRoute(t)
 	ctx := t.Context()
 	var wg sync.WaitGroup
