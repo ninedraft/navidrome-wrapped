@@ -2,13 +2,13 @@
 
 Reviewed `dcdf25b` on December 11, 2026. Scope covered the Wrapped service, its SQLite snapshot and cover storage, and the plugin targeting Navidrome v0.65.0. The review used source inspection, the existing HTTP and plugin tests with synthetic listeners and temporary databases, lint, and host and WASI dependency scans.
 
-The service relies on the proxy to establish listener identity. Local tests passed for report ownership, including shared covers, and for ingest authentication and transactional replacement. Preview deployment verification remains open because the checkout has no proxy configuration and no Navidrome v0.65.0 preview or proxy was found in the local environment.
+The service relies on the proxy to establish listener identity. Local tests passed for report ownership, including shared covers, and for ingest authentication and transactional replacement. WR-1 was verified in the isolated Navidrome v0.65.0 preview on December 12, 2026.
 
 ## Findings
 
 | ID | Severity | Confidence | Finding |
 | --- | --- | --- | --- |
-| WR-1 | High if the boundary is misconfigured | High for the code behavior | Direct backend access or a proxy that preserves caller-supplied identity compromises report privacy. Live exposure is unverified. |
+| WR-1 | High if the boundary is misconfigured | High | The isolated preview enforces the proxy identity boundary. Other deployments depend on their proxy and network settings. |
 | WR-2 | Low | High | A valid ingest request with a far-future generation time can suppress later legitimate refreshes. |
 | WR-3 | Low | High for the affected code path | Authenticated ingest uses the affected media-type parser in Go 1.27.4. |
 | WR-4 | Low if the proxy streams uploads without deadlines | High for the backend configuration | The backend bounds upload size and header read time. It relies on deployment controls to bound body read time. |
@@ -18,6 +18,16 @@ The service relies on the proxy to establish listener identity. Local tests pass
 The report routes derive the username from `Remote-User` and match it with the requested report UUID and year. The service defaults to `127.0.0.1:8080` and accepts a configurable bind address. It has no separate authentication of the proxy connection. A client able to supply the trusted identity to the backend could read that listener’s report, downloads, and covers once it has the report URL. See [report identity handling](internal/reports/http.go#L40), [ownership queries](internal/storage/queries/reports.sql#L1), and [backend bind configuration](cmd/navidrome-wrapped/main.go#L64).
 
 Keep the backend on a proxy-only listener or network. Configure the proxy to overwrite `Remote-User` with the authenticated Navidrome username on every report route and to strip it from ingest. Verify the backend remains inaccessible from outside that boundary before enabling preview access. [Deployment contract](spec.md#deployment)
+
+Verified on the local Navidrome v0.65.0 and Nginx 1.28.3 preview described in [the smoke test](PREVIEW_SMOKE_TEST.md). The fixture proxy uses HTTP Basic authentication with the two Navidrome listener names.
+
+| Check | Observed result |
+| --- | --- |
+| Backend isolation | Wrapped shares the proxy network namespace via Compose `network_mode: service:proxy` and binds to `127.0.0.1:8080` without publishing the backend port. The proxy could connect to that listener. TCP connections from the Navidrome container and from the host to the backend port were refused. The preview HTTPS port was published on host loopback only. |
+| Report identity and caching | Nginx sets upstream `Remote-User` to `$remote_user` after Basic authentication. For HTML, JSON, CSV, and cover URLs for both listeners, an authenticated owner request with a non-account marker in the incoming identity header returned `200`, a request authenticated as the other listener returned `404`, and an unauthenticated request returned `401`. The Wrapped `200` and `404` responses carried `Cache-Control: private, no-store`. The two 2026 reports referenced the same cover digest, and the ownership check held in both directions. |
+| Ingest identity and credentials | The effective Nginx configuration on the exact ingest route sets upstream `Remote-User` to an empty value and passes `$http_authorization` as `Authorization`. A POST without a bearer token returned `401`. A POST with the fixture token and an empty JSON object reached payload validation and returned `400`. The sampled proxy and service logs included the ingest requests and contained none of the fixture authorization values. |
+
+[Docker Compose network mode](https://docs.docker.com/reference/compose-file/services/#network_mode) · [Nginx upstream header behavior](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)
 
 ### WR-2. Future timestamps can indefinitely suppress newer collections
 
@@ -66,4 +76,4 @@ Go `go1.27.4 darwin/arm64`, `govulncheck v1.7.0` with the Go vulnerability datab
 
 ## Preview checks still open
 
-Verify the actual proxy’s identity rewrite on HTML, JSON, CSV, and shared-cover routes with two authenticated test accounts. Verify backend isolation, ingest identity stripping, bearer forwarding and redaction, the request size and time limits, and the proxy and Navidrome logs. On the Navidrome v0.65.0 instance, confirm effective listener and library assignments, resolved-host restrictions, and credential redaction in host errors. The local tests cover the application behavior behind that boundary.
+Verify the ingest body-read deadline and confirm the Navidrome host’s resolved-host restrictions and credential redaction in host errors. The [smoke test](PREVIEW_SMOKE_TEST.md) records the preview’s listener and library assignments and request size limit.
