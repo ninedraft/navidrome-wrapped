@@ -1,6 +1,7 @@
 package reports_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/sha256"
 	"encoding/csv"
@@ -45,7 +46,7 @@ func TestPrivateReports(t *testing.T) {
 	listening := fmt.Sprintf(`{
 		"timezone":"UTC","first_play":%q,"total_plays":4,"unique_tracks":3,"unresolved_plays":1,
 		"monthly_plays":[0,0,0,0,0,0,0,0,0,0,4,0],
-		"top_tracks":[{"name":"North, \"Live\"","artist_name":"Signals, \"The\"","plays":2},{"name":"=2+2","plays":1}],
+		"top_tracks":[{"name":"North, \"Live\"","artist_name":"Signals, \"The\"","plays":2},{"name":"=2+2","artist_name":" +1","plays":1}],
 		"top_artists":[{"name":"Signals, \"The\"","plays":3}],
 		"top_albums":[{"name":"Routes","artist_name":"","plays":3}],
 		"top_genres":[{"name":"Rock & Roll","plays":3},{"name":"Folk","plays":2}]
@@ -106,7 +107,7 @@ func TestPrivateReports(t *testing.T) {
 	t.Run("access", func(t *testing.T) {
 		t.Parallel()
 
-		for _, path := range []string{overviewPath, exportBase + "report.json", exportBase + "report.csv"} {
+		for _, path := range []string{overviewPath, exportBase + "report.json", exportBase + "report.csv", exportBase + "report.zip"} {
 			get(t, path, http.StatusNotFound, "pat")
 			get(t, strings.Replace(path, "/2026", "/2025", 1), http.StatusNotFound, "sam")
 			get(t, strings.Replace(path, ownerID, "invalid-uuid", 1), http.StatusNotFound, "sam")
@@ -134,7 +135,7 @@ func TestPrivateReports(t *testing.T) {
 			"November · Busiest month",
 			"75.0% of recorded plays",
 			`href="` + exportBase + `report.json"`,
-			`href="` + exportBase + `report.csv"`,
+			`href="` + exportBase + `report.zip" aria-label="Download CSV archive">CSV ZIP</a>`,
 		} {
 			if !strings.Contains(html, text) {
 				t.Errorf("overview missing %q", text)
@@ -169,6 +170,10 @@ func TestPrivateReports(t *testing.T) {
 		}
 		if body := get(t, tieExport+"report.csv", http.StatusOK, "tie").Body.String(); !strings.Contains(body, "track,,,11,E,,4\n") {
 			t.Error("CSV export should include the eleventh track")
+		}
+		tracks := readCSVZip(t, get(t, tieExport+"report.zip", http.StatusOK, "tie"))["top_tracks.csv"]
+		if len(tracks) != 12 || !slices.Equal(tracks[11], []string{"11", "E", "", "4"}) {
+			t.Errorf("CSV ZIP should include the eleventh track at its stored rank: %q", tracks)
 		}
 		for _, want := range []string{"January · Tied for busiest month", `data-month="February" data-peak`} {
 			if !strings.Contains(html, want) {
@@ -283,7 +288,7 @@ func TestPrivateReports(t *testing.T) {
 			if tc.user == "sam" {
 				want = append(want,
 					[]string{"track", "", "", "1", `North, "Live"`, `Signals, "The"`, "2"},
-					[]string{"track", "", "", "2", "'=2+2", "", "1"},
+					[]string{"track", "", "", "2", "'=2+2", "' +1", "1"},
 					[]string{"artist", "", "", "1", `Signals, "The"`, "", "3"},
 					[]string{"album", "", "", "1", "Routes", "", "3"},
 					[]string{"genre", "", "", "1", "Rock & Roll", "", "3"},
@@ -295,6 +300,86 @@ func TestPrivateReports(t *testing.T) {
 			}
 		}
 	})
+	t.Run("CSV ZIP", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct{ user, id, firstPlay, total, unique, unresolved string }{
+			{"sam", ownerID, strconv.FormatInt(cutoff.UnixMilli()-1, 10), "4", "3", "1"},
+			{"pat", emptyID, "", "0", "0", "0"},
+		} {
+			res := get(t, "/api/v1/reports/"+tc.id+"/2026/report.zip", http.StatusOK, tc.user)
+			assertDownload(t, res, "application/zip", "report.zip")
+			got := readCSVZip(t, res)
+			want := map[string][][]string{
+				"summary.csv": {
+					{"key", "value"},
+					{"schema_version", "1"},
+					{"listener_uuid", tc.id},
+					{"year", "2026"},
+					{"generated_at_unix", strconv.FormatInt(cutoff.UnixMilli(), 10)},
+					{"timezone", "UTC"},
+					{"first_play_unix", tc.firstPlay},
+					{"total_plays", tc.total},
+					{"unique_tracks", tc.unique},
+					{"unresolved_plays", tc.unresolved},
+				},
+				"monthly_plays.csv": {{"month", "plays"}},
+				"top_tracks.csv":    {{"rank", "name", "artist_name", "plays"}},
+				"top_artists.csv":   {{"rank", "name", "plays"}},
+				"top_albums.csv":    {{"rank", "name", "artist_name", "plays"}},
+				"top_genres.csv":    {{"rank", "name", "plays"}},
+			}
+			for i := range 12 {
+				month, plays := i+1, "0"
+				if month == 11 {
+					plays = tc.total
+				}
+				want["monthly_plays.csv"] = append(want["monthly_plays.csv"], []string{strconv.Itoa(month), plays})
+			}
+			if tc.user == "sam" {
+				want["top_tracks.csv"] = append(want["top_tracks.csv"],
+					[]string{"1", `North, "Live"`, `Signals, "The"`, "2"},
+					[]string{"2", "'=2+2", "' +1", "1"},
+				)
+				want["top_artists.csv"] = append(want["top_artists.csv"], []string{"1", `Signals, "The"`, "3"})
+				want["top_albums.csv"] = append(want["top_albums.csv"], []string{"1", "Routes", "", "3"})
+				want["top_genres.csv"] = append(want["top_genres.csv"], []string{"1", "Rock & Roll", "3"}, []string{"2", "Folk", "2"})
+			}
+			if len(got) != len(want) {
+				t.Errorf("CSV ZIP for %s has %d files, want %d", tc.user, len(got), len(want))
+			}
+			for name, rows := range want {
+				if !slices.EqualFunc(got[name], rows, slices.Equal[[]string]) {
+					t.Errorf("CSV ZIP %s for %s = %q, want %q", name, tc.user, got[name], rows)
+				}
+			}
+		}
+	})
+}
+
+func readCSVZip(t *testing.T, res *httptest.ResponseRecorder) map[string][][]string {
+	t.Helper()
+	archive, err := zip.NewReader(bytes.NewReader(res.Body.Bytes()), int64(res.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string][][]string, len(archive.File))
+	for _, file := range archive.File {
+		if _, exists := files[file.Name]; exists {
+			t.Fatalf("duplicate file %q", file.Name)
+		}
+		entry, err := file.Open()
+		if err != nil {
+			t.Fatalf("open %s: %v", file.Name, err)
+		}
+		rows, err := csv.NewReader(entry).ReadAll()
+		closeErr := entry.Close()
+		if err != nil || closeErr != nil {
+			t.Fatalf("read %s: %v (close: %v)", file.Name, err, closeErr)
+		}
+		files[file.Name] = rows
+	}
+	return files
 }
 
 func assertDownload(t *testing.T, res *httptest.ResponseRecorder, contentType, filename string) {

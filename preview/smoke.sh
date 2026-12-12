@@ -82,7 +82,7 @@ for owner in listener-a listener-b; do
         WHERE listener_uuid='$uuid' AND year=2025 AND kind='album' AND rank=1;")
     test -n "$cover"
     api="/api/v1/reports/$uuid/2025"
-    for path in "/wrapped/$uuid/2025" "$api/report.json" "$api/report.csv" "$api/covers/$cover"; do
+    for path in "/wrapped/$uuid/2025" "$api/report.json" "$api/report.csv" "$api/report.zip" "$api/covers/$cover"; do
         expect 200 "$path" --netrc-file "$dir/$owner.netrc" -H 'Remote-User: fixture-marker'
         expect 404 "$path" --netrc-file "$dir/$other.netrc" -H "Remote-User: $owner"
         expect 401 "$path" -H "Remote-User: $owner"
@@ -90,8 +90,10 @@ for owner in listener-a listener-b; do
     https --netrc-file "$dir/$owner.netrc" "$base$api/report.json" |
         jq -e --argjson plays "$plays" \
             '.report | .total_plays == $plays and .unique_tracks == $plays and .unresolved_plays == 0' >/dev/null
+    https -f --netrc-file "$dir/$owner.netrc" -o "$dir/$owner-report.zip" "$base$api/report.zip"
+    unzip -tq "$dir/$owner-report.zip"
 done
-printf 'Both listeners passed HTML, JSON, CSV, and cover ownership checks.\n'
+printf 'Both listeners passed HTML, JSON, CSV, CSV ZIP, and cover ownership checks.\n'
 
 printf 'Authorization: Bearer %s\n' "$(cat "$dir/ingest-token")" > "$dir/ingest-header"
 expect 401 /api/v1/reports -H 'Content-Type: application/json' --data '{}'

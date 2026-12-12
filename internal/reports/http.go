@@ -27,6 +27,7 @@ func Register(mux *http.ServeMux, pool *sql.DB, queries *db.Queries) {
 		return json.MarshalWrite(w, data)
 	}))
 	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/report.csv", s.serve("text/csv; charset=utf-8", "report.csv", writeCSV))
+	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/report.zip", s.serve("application/zip", "report.zip", writeCSVZip))
 	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/covers/{digest}", withReportKey(s.serveCover))
 }
 

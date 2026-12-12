@@ -1,6 +1,6 @@
 # Navidrome Wrapped
 
-Yearly listening reports for Navidrome v0.65.0. A Go WASM plugin builds reports. A small Go web service serves private HTML pages and JSON and CSV downloads.
+Yearly listening reports for Navidrome v0.65.0. A Go WASM plugin builds reports. A small Go web service serves private HTML pages and downloads in JSON, CSV, and CSV ZIP formats.
 
 ## Collection
 
@@ -163,9 +163,23 @@ The service builds this JSON export envelope from the stored rows.
 - HTML page at `GET /wrapped/{listenerUUID}/{year}`.
 - JSON export at `GET /api/v1/reports/{listenerUUID}/{year}/report.json`.
 - CSV export at `GET /api/v1/reports/{listenerUUID}/{year}/report.csv`.
+- CSV archive at `GET /api/v1/reports/{listenerUUID}/{year}/report.zip`. The Wrapped page's **CSV ZIP** link downloads a `report.zip` attachment with content type `application/zip`.
 - Cover image at `GET /api/v1/reports/{listenerUUID}/{year}/covers/{digest}`, where `digest` is the lowercase hexadecimal SHA-256 digest of the stored bytes. The authenticated listener can fetch a cover only if a ranking in that report references it. The response uses the stored MIME type and `Cache-Control: private, no-store`.
 
 The CSV columns are `section,key,value,rank,name,artist_name,plays`. Report fields use `report` rows with a key and value. The `generated_at_unix` and `first_play_unix` values use Unix milliseconds, with a blank value for a missing first play. Monthly counts use `month` rows with keys 1 through 12 and a play count. Rankings use `track`, `artist`, `album`, and `genre` rows with a one-based rank. The CSV prefixes ranking text that could be interpreted as a spreadsheet formula with an apostrophe.
+
+The archive contains six files at its root. Each starts with a header row, including rankings with no entries.
+
+| File | Columns |
+| --- | --- |
+| `summary.csv` | `key,value` |
+| `monthly_plays.csv` | `month,plays` |
+| `top_tracks.csv` | `rank,name,artist_name,plays` |
+| `top_artists.csv` | `rank,name,plays` |
+| `top_albums.csv` | `rank,name,artist_name,plays` |
+| `top_genres.csv` | `rank,name,plays` |
+
+The archive uses the same summary keys, timestamp and formula-escaping rules as the CSV export. Monthly rows are ordered from 1 through 12, with December at zero. Ranking rows use stored one-based ranks, including entries beyond the ten shown on the cards.
 
 ## Cards
 
@@ -248,14 +262,14 @@ For `wrapped.example.com`, configure the HTTPS proxy as follows.
 
 | Route | Proxy behavior |
 | --- | --- |
-| `GET /wrapped/{listenerUUID}/{year}` and report exports and covers | Require external authentication. Overwrite `Remote-User` with the authenticated Navidrome username. |
+| `GET /wrapped/{listenerUUID}/{year}` and report exports and covers, including `GET /api/v1/reports/{listenerUUID}/{year}/report.zip` | Require external authentication. Overwrite `Remote-User` with the authenticated Navidrome username. Preserve the service's `Cache-Control: private, no-store` header. |
 | `POST /api/v1/reports` | Forward `Authorization` to the service for bearer-token validation. Allow up to 8 MiB and strip `Remote-User`. |
 
 ## Dependencies
 
 - Go 1.27.5 or later, as declared in `go.mod`.
 - The plugin uses `github.com/navidrome/navidrome/plugins/pdk/go`, pinned to the Navidrome v0.65.0 revision.
-- The web service uses `net/http` and `html/template` for pages, `encoding/json/v2` and `encoding/csv` for exports, and `crypto/sha256` for cover IDs.
+- The web service uses `net/http` and `html/template` for pages, `encoding/json/v2`, `encoding/csv`, and `archive/zip` for exports, and `crypto/sha256` for cover IDs.
 - Storage uses `database/sql` with `github.com/ncruces/go-sqlite3` v0.39.0. The driver bundles a Wasm build of SQLite translated to Go.
 - The service applies its embedded SQLite migrations with `github.com/pressly/goose/v3` v3.30.2 before opening the HTTP listener.
 - `sqlc` generates typed Go query methods from SQLite SQL for `database/sql`. Enable `emit_prepared_queries` for the read query set and initialize it with the generated `Prepare` function. [sqlc](https://sqlc.dev/) · [Prepared queries](https://docs.sqlc.dev/en/latest/howto/prepared_query.html)

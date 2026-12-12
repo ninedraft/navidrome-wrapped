@@ -13,9 +13,10 @@ service binary, a preview-only plugin package, synthetic tracks, passwords, a
 bearer token, and 30-day TLS certificates under Git-ignored `dist/preview-repro/`.
 The smoke script initializes a fresh Navidrome database, submits two plays for
 `listener-a` and one for `listener-b`, and enables the plugin to backfill 2025.
-It checks both listeners' HTML, JSON, CSV, and cover access with their own
+It checks both listeners' HTML, JSON, CSV, CSV ZIP, and cover access with their own
 credentials, with each other's credentials, and without credentials. It also
-checks bearer authentication, the 8 MiB boundary, and backend isolation.
+tests the downloaded archives with `unzip` and checks bearer authentication,
+the 8 MiB boundary, and backend isolation.
 
 Navidrome is at `http://127.0.0.1:14533`. The Wrapped proxy is at
 `https://wrapped-preview.test:18443`. Use curl with
