@@ -162,7 +162,7 @@ The CSV columns are `section,key,value,rank,name,artist_name,plays`. Report fiel
 
 ## Cards
 
-The HTML report is an English horizontal gallery of portrait cards with a recap, artist, track and album rankings, and monthly activity. The recap headlines total recorded plays. Rankings show up to five entries at a time, with controls for subsequent entries. Track and album rankings display stored cover art when available. The activity chart shows January through November and omits December, which falls outside the collection window.
+The HTML report is an English horizontal gallery of portrait cards with a recap, artist, track and album rankings, and monthly activity. The recap headlines total recorded plays and pairs the leading album or track cover with a blue vinyl illustration. Rankings show up to five entries at a time, including the featured artist or track. Equal play counts share a displayed rank in export order. Page controls describe entry positions. The featured track and ranked albums display stored cover art when available. The activity card highlights the busiest month and shows counts from January through November as columns on wider screens and horizontal bars on narrow screens.
 
 ## Storage
 

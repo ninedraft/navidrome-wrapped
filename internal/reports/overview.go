@@ -13,11 +13,28 @@ import (
 var overviewHTML string
 
 var overview = template.Must(template.New("overview").Funcs(template.FuncMap{
-	"months":    overviewMonths,
+	"activity":  overviewActivityFor,
 	"number":    overviewNumber,
 	"percent":   overviewPercent,
-	"rankPages": func(ranks []ranking) [][]ranking { return slices.Collect(slices.Chunk(ranks, 5)) },
+	"rankPages": overviewRankPages,
 }).Parse(overviewHTML))
+
+type overviewRank struct {
+	ranking
+	Place int
+}
+
+func overviewRankPages(ranks []ranking) [][]overviewRank {
+	entries := make([]overviewRank, 0, len(ranks))
+	place := 0
+	for i, entry := range ranks {
+		if i == 0 || entry.Plays != ranks[i-1].Plays {
+			place = i + 1
+		}
+		entries = append(entries, overviewRank{ranking: entry, Place: place})
+	}
+	return slices.Collect(slices.Chunk(entries, 5))
+}
 
 type overviewMonth struct {
 	Name    string
@@ -27,20 +44,33 @@ type overviewMonth struct {
 	Peak    bool
 }
 
-func overviewMonths(counts [12]int64) []overviewMonth {
+type overviewActivity struct {
+	Months    []overviewMonth
+	Peak      overviewMonth
+	PeakCount int
+}
+
+func overviewActivityFor(counts [12]int64) overviewActivity {
 	// The report closes at the start of December.
 	months := counts[:time.December-1]
 	peak := slices.Max(months)
-	result := make([]overviewMonth, 0, len(months))
+	result := overviewActivity{Months: make([]overviewMonth, 0, len(months))}
 	for i, plays := range months {
 		name := time.Month(i + 1).String()
-		result = append(result, overviewMonth{
+		month := overviewMonth{
 			Name:    name,
 			Short:   name[:3],
 			Plays:   plays,
 			Percent: overviewPercent(plays, peak),
 			Peak:    plays > 0 && plays == peak,
-		})
+		}
+		if month.Peak {
+			if result.PeakCount == 0 {
+				result.Peak = month
+			}
+			result.PeakCount++
+		}
+		result.Months = append(result.Months, month)
 	}
 	return result
 }

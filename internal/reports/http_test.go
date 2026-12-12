@@ -78,6 +78,13 @@ func TestPrivateReports(t *testing.T) {
 	ownerID := upload("sam", withCovers)
 	emptyID := upload("pat", empty)
 	sharedID := upload("quinn", withCovers)
+	tieID := upload("tie", `{
+		"timezone":"UTC","first_play":"2026-01-01T00:00:00Z","total_plays":22,"unique_tracks":6,"unresolved_plays":0,
+		"monthly_plays":[11,11,0,0,0,0,0,0,0,0,0,0],
+		"top_tracks":[{"name":"North","plays":6},{"name":"East","plays":5},{"name":"South","plays":4},
+			{"name":"West","plays":3},{"name":"Up","plays":2},{"name":"Down","plays":2}],
+		"top_artists":[],"top_albums":[]
+	}`)
 
 	get := func(t *testing.T, path string, status int, users ...string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -119,6 +126,8 @@ func TestPrivateReports(t *testing.T) {
 			`<dt>Unresolved plays</dt><dd>1</dd>`,
 			`id="artists-title">Top artists</h2>`,
 			`aria-label="November, 4 plays"`,
+			"November · Busiest month",
+			"75.0% of recorded plays",
 			`href="` + exportBase + `report.json"`,
 			`href="` + exportBase + `report.csv"`,
 		} {
@@ -129,9 +138,27 @@ func TestPrivateReports(t *testing.T) {
 		if strings.Count(html, `data-month="`) != 11 || strings.Contains(html, `data-month="December"`) {
 			t.Error("overview activity should show January through November")
 		}
+		_, tracks, found := strings.Cut(html, `id="tracks"`)
+		tracks, _, _ = strings.Cut(tracks, "</section>")
+		if !found || strings.Count(tracks, "North,") != 1 {
+			t.Error("the featured track should appear once, as the first ranking entry")
+		}
 		emptyPage := get(t, "/wrapped/"+emptyID+"/2026", http.StatusOK, "pat").Body.String()
-		if !strings.Contains(emptyPage, `<dd class="total">0</dd>`) || !strings.Contains(emptyPage, "No track rankings for this report.") {
+		if !strings.Contains(emptyPage, `<dd class="total">0</dd>`) || !strings.Contains(emptyPage, "No track rankings for this report.") || !strings.Contains(emptyPage, "No plays in this report.") {
 			t.Error("overview should render zero plays and an empty ranking")
+		}
+	})
+	t.Run("overview ties", func(t *testing.T) {
+		t.Parallel()
+
+		html := get(t, "/wrapped/"+tieID+"/2026", http.StatusOK, "tie").Body.String()
+		if !strings.Contains(html, `data-rank-page start="6"`) || strings.Count(html, `<li value="5">`) != 2 {
+			t.Error("tied entries should share rank 5 across ranking pages")
+		}
+		for _, want := range []string{"January · Tied for busiest month", `data-month="February" data-peak`} {
+			if !strings.Contains(html, want) {
+				t.Errorf("overview missing monthly tie %q", want)
+			}
 		}
 	})
 	t.Run("covers", func(t *testing.T) {
@@ -152,8 +179,8 @@ func TestPrivateReports(t *testing.T) {
 			{"quinn", "/wrapped/" + sharedID + "/2026", sharedCoverPath},
 		} {
 			page := get(t, tc.overview, http.StatusOK, tc.user)
-			if html := page.Body.String(); strings.Count(html, `src="`+tc.cover+`"`) != 4 || strings.Count(html, "<img ") != 4 {
-				t.Errorf("overview for %s should use the stored cover in the recap, track feature, and both rankings", tc.user)
+			if html := page.Body.String(); strings.Count(html, `src="`+tc.cover+`"`) != 3 || strings.Count(html, "<img ") != 3 {
+				t.Errorf("overview for %s should use the stored cover in the recap, featured track, and album ranking", tc.user)
 			}
 			res := get(t, tc.cover, http.StatusOK, tc.user)
 			if res.Header().Get("Content-Type") != "image/png" || res.Header().Get("X-Content-Type-Options") != "nosniff" || !bytes.Equal(res.Body.Bytes(), stored) {
