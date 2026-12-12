@@ -33,7 +33,7 @@ func overviewRankPages(ranks []ranking) [][]overviewRank {
 		}
 		entries = append(entries, overviewRank{ranking: entry, Place: place})
 	}
-	return slices.Collect(slices.Chunk(entries, 5))
+	return slices.Collect(slices.Chunk(entries, 10))
 }
 
 type overviewMonth struct {
