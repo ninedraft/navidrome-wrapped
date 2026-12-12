@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"database/sql"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
-	"html/template"
 	"io"
 	"log/slog"
 	"net/http"
@@ -18,11 +16,6 @@ import (
 
 	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
 )
-
-//go:embed overview.html
-var overviewHTML string
-
-var overview = template.Must(template.New("overview").Parse(overviewHTML))
 
 // Register adds the report routes for requests authenticated by the trusted proxy.
 func Register(mux *http.ServeMux, pool *sql.DB, queries *db.Queries) {

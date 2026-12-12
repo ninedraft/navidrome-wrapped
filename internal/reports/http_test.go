@@ -112,15 +112,26 @@ func TestPrivateReports(t *testing.T) {
 		if res.Header().Get("Content-Type") != "text/html; charset=utf-8" {
 			t.Fatalf("overview content type: %s", res.Header().Get("Content-Type"))
 		}
+		html := res.Body.String()
 		for _, text := range []string{
 			"Navidrome Wrapped 2026",
-			`<strong class="total">4</strong> Total recorded plays`,
+			`<dt>Total recorded plays</dt><dd class="total">4</dd>`,
+			`<dt>Unresolved plays</dt><dd>1</dd>`,
+			`id="artists-title">Top artists</h2>`,
+			`aria-label="November, 4 plays"`,
 			`href="` + exportBase + `report.json"`,
 			`href="` + exportBase + `report.csv"`,
 		} {
-			if !strings.Contains(res.Body.String(), text) {
+			if !strings.Contains(html, text) {
 				t.Errorf("overview missing %q", text)
 			}
+		}
+		if strings.Count(html, `data-month="`) != 11 || strings.Contains(html, `data-month="December"`) {
+			t.Error("overview activity should show January through November")
+		}
+		emptyPage := get(t, "/wrapped/"+emptyID+"/2026", http.StatusOK, "pat").Body.String()
+		if !strings.Contains(emptyPage, `<dd class="total">0</dd>`) || !strings.Contains(emptyPage, "No track rankings for this report.") {
+			t.Error("overview should render zero plays and an empty ranking")
 		}
 	})
 	t.Run("covers", func(t *testing.T) {
@@ -141,8 +152,8 @@ func TestPrivateReports(t *testing.T) {
 			{"quinn", "/wrapped/" + sharedID + "/2026", sharedCoverPath},
 		} {
 			page := get(t, tc.overview, http.StatusOK, tc.user)
-			if html := page.Body.String(); strings.Count(html, `src="`+tc.cover+`"`) != 2 || strings.Count(html, "<img ") != 2 {
-				t.Errorf("overview for %s should show one track cover and one album cover", tc.user)
+			if html := page.Body.String(); strings.Count(html, `src="`+tc.cover+`"`) != 4 || strings.Count(html, "<img ") != 4 {
+				t.Errorf("overview for %s should use the stored cover in the recap, track feature, and both rankings", tc.user)
 			}
 			res := get(t, tc.cover, http.StatusOK, tc.user)
 			if res.Header().Get("Content-Type") != "image/png" || res.Header().Get("X-Content-Type-Options") != "nosniff" || !bytes.Equal(res.Body.Bytes(), stored) {

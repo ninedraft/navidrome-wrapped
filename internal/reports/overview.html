@@ -5,54 +5,442 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Navidrome Wrapped {{.Year}}</title>
   <style>
-    body { margin: 0; background: #f3f5f4; color: #17241f; font: 1rem/1.5 system-ui, sans-serif }
-    main { box-sizing: border-box; max-width: 46rem; margin: 0 auto; padding: clamp(2rem, 8vw, 6rem) clamp(1.25rem, 5vw, 3rem) }
-    h1 { margin: 0 0 1.5rem; font-size: 1.25rem }
-    .total { display: block; color: #14573c; font-size: clamp(2.5rem, 11vw, 6.5rem); font-weight: 750; line-height: 1; overflow-wrap: anywhere }
-    dl, nav { display: flex; flex-wrap: wrap; gap: .75rem 2rem }
-    dl { margin: 2rem 0 }
-    dd { margin: 0; font-size: 1.25rem; font-weight: 650 }
-    nav { padding-top: 1rem; border-top: 1px solid #bac9c1 }
-    a { color: #14573c; text-underline-offset: .2em }
-    .rankings { padding-inline-start: 1.5rem; overflow-wrap: anywhere }
-    .rankings > li { margin-block: .5rem }
-    .rankings img { width: 3rem; height: 3rem; object-fit: contain; vertical-align: middle; margin-inline-end: .5rem }
+    :root {
+      color-scheme: dark;
+      --canvas: #17191d;
+      --panel: #23262c;
+      --line: #3a404b;
+      --text: #f4f6fb;
+      --muted: #b6c0d0;
+      --blue: #81b9ff;
+      --brand: #2469dd;
+    }
+    *, *::before, *::after { box-sizing: border-box }
+    body { margin: 0; background: var(--canvas); color: var(--text); font: 1rem/1.5 system-ui, sans-serif }
+    h1, h2, h3, p, dl, dd, figure { margin: 0; overflow-wrap: anywhere }
+    h1, h2, h3 { line-height: 1.08; letter-spacing: -.035em }
+    button { font: inherit; color: inherit; cursor: pointer }
+    button:disabled { opacity: .43; cursor: default }
+    a { color: inherit }
+    :focus-visible { outline: 2px solid #a9d0ff; outline-offset: 3px }
+    [hidden] { display: none !important }
+
+    .topbar { background: var(--brand); box-shadow: 0 2px 0 #0003 }
+    .topbar-inner, main { width: min(100% - 2.5rem, 76rem); margin-inline: auto }
+    .topbar-inner { min-height: 3.5rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap }
+    .brand { display: flex; align-items: center; gap: .6rem; font-weight: 720; letter-spacing: -.01em }
+    .brand small { padding-inline-start: .65rem; border-inline-start: 1px solid #fff8; font-size: .85rem; font-weight: 550 }
+    .mark { width: 1.25rem; aspect-ratio: 1; border: 2px solid currentColor; border-radius: 50%; display: grid; place-items: center }
+    .mark::after { content: ""; width: .3rem; aspect-ratio: 1; border-radius: 50%; background: currentColor }
+    .downloads { display: flex; gap: .85rem; font-size: .82rem; font-weight: 620 }
+    .downloads a { text-decoration-color: #fffa; text-underline-offset: .23em }
+
+    main { padding-block: 1.25rem .75rem }
+    .sections { display: flex; flex-wrap: wrap; gap: .2rem; margin-block-end: 1rem }
+    .sections a { padding: .5rem .85rem; border-radius: .35rem; text-decoration: none; color: var(--muted); font-size: .9rem; font-weight: 680 }
+    .sections a:hover { background: #303642; color: var(--text) }
+    .sections a[aria-current] { background: #253854; color: #b7d8ff }
+    .deck {
+      position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 100%; gap: 1rem;
+      overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x mandatory;
+      border-radius: .85rem;
+    }
+    .deck[data-ready] { scrollbar-width: none }
+    .deck:focus-visible { outline-offset: 3px }
+    .slide {
+      min-width: 0; min-height: clamp(29rem, calc(100svh - 12.5rem), 43rem);
+      padding: clamp(1.25rem, 3vw, 2.5rem); scroll-snap-align: start;
+      border: 1px solid var(--line); border-radius: .85rem; background: var(--panel);
+      display: flex; flex-direction: column; gap: clamp(1rem, 2vw, 1.75rem);
+    }
+    .slide h2 { font-size: clamp(2.15rem, 4vw, 3.6rem) }
+    .eyebrow { color: var(--blue); font-size: .77rem; font-weight: 740; text-transform: uppercase; letter-spacing: .12em }
+    .subtle { color: var(--muted) }
+    .slide-header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .55rem 1rem }
+    .slide-header > div { display: grid; gap: .45rem }
+
+    .recap { background: #1d222b }
+    .recap-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 2rem; flex: 1 }
+    .recap h1 { font-size: clamp(3rem, 6vw, 6.1rem); letter-spacing: -.06em; margin-block: .4rem .8rem }
+    .metrics { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem 1.7rem }
+    .metrics div { display: flex; flex-direction: column-reverse }
+    .metrics dt { color: var(--muted); font-size: .9rem; font-weight: 620 }
+    .metrics dd { font-size: clamp(1.45rem, 3vw, 2.5rem); font-weight: 720; line-height: 1.08; letter-spacing: -.04em }
+    .metrics .total { color: var(--blue); font-size: clamp(2.7rem, 5vw, 4.65rem); font-weight: 800 }
+    .hero-art {
+      display: grid; place-items: center; align-self: stretch; position: relative; isolation: isolate;
+      min-height: 14rem; padding: 1rem 2rem; border-radius: .55rem; overflow: hidden;
+      background: repeating-linear-gradient(-40deg, #1d3454 0 1px, transparent 1px 21px), #182941;
+    }
+    .hero-art > .art { width: min(100%, 22rem, max(14rem, calc(100svh - 29rem))); box-shadow: 0 14px 35px #0e152c9e }
+    .hero-art > .art:first-child { z-index: 1 }
+    .hero-art:has(> .art + .art) > .art:first-child { transform: translateX(-8%) rotate(-5deg) }
+    .hero-art > .art + .art { position: absolute; width: min(24%, 8.5rem); right: 7%; bottom: 10%; transform: rotate(9deg); z-index: 2 }
+
+    .art {
+      display: grid; place-items: center; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: .4rem;
+      background: #29364b;
+    }
+    .art img { display: block; width: 100%; height: 100%; object-fit: cover; color: transparent }
+    .record {
+      width: 72%; aspect-ratio: 1; border-radius: 50%;
+      background: radial-gradient(circle, #151d29 0 5%, #86bbff 5% 11%, #3970bd 11% 22%, transparent 22%),
+        repeating-radial-gradient(circle, #1a2536 0 1px, #2c405b 1px 3px);
+      box-shadow: 0 .25rem .9rem #0d142680;
+    }
+    .recap-leaders { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem 1.5rem; border-top: 1px solid var(--line); padding-block-start: 1rem }
+    .recap-leaders dt { color: var(--blue); font-size: .78rem; font-weight: 690 }
+    .recap-leaders dd { margin-block-start: .16rem; font-size: clamp(1rem, 1.6vw, 1.28rem); font-weight: 660; line-height: 1.22 }
+
+    .ranking-layout { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.25fr); gap: clamp(1.35rem, 4vw, 3.5rem); align-items: start; flex: 1 }
+    .feature { min-width: 0; display: grid; gap: .55rem; padding: clamp(1rem, 2.4vw, 1.6rem); border-radius: .55rem; background: #1b2c45 }
+    .feature h3 { font-size: clamp(1.45rem, 3vw, 2.7rem) }
+    .feature .art { width: min(100%, 11rem, max(6.5rem, calc(100svh - 31rem))); margin-block-end: .25rem }
+    .feature-stat { color: #bad8ff; font-weight: 730 }
+    .rank-list { margin: 0; padding-inline-start: 1.75rem; font-variant-numeric: tabular-nums }
+    .rank-list li { padding: .45rem 0 .55rem .25rem; border-bottom: 1px solid var(--line) }
+    .rank-list li::marker { color: var(--muted); font-size: .84rem; font-weight: 650 }
+    .rank-line { display: flex; gap: .55rem; align-items: center; min-width: 0 }
+    .rank-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 650; line-height: 1.2 }
+    .rank-copy small { display: block; margin-block-start: .14rem; color: var(--muted); font-size: .8rem; font-weight: 450 }
+    .rank-line > strong { min-width: 2ch; text-align: end; font-size: .87rem }
+    .rank-line .art { width: 2rem; flex: none; border-radius: .2rem }
+    .rank-bar { display: block; height: .3rem; margin-block-start: .43rem; border-radius: 1rem; background: #3c4656; overflow: hidden }
+    .rank-bar::before { content: ""; display: block; width: var(--fill); height: 100%; background: var(--blue) }
+    .rank-pages { display: grid; gap: .95rem }
+    .page-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; color: var(--muted); font-size: .85rem }
+    .page-controls > span { margin-inline-end: .35rem }
+    .action, .page-controls button {
+      background: #282f3a; border: 1px solid #495569; border-radius: .35rem; min-height: 2.35rem; padding: .3rem .7rem;
+    }
+    .action:hover:not(:disabled), .page-controls button:hover, .page-controls button[aria-pressed="true"] { background: #324c70; color: var(--text) }
+    .album-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .85rem }
+    .album-grid li { min-width: 0; max-width: 15rem }
+    .album-grid .art { margin-block-end: .55rem }
+    .album-grid h3 { font-size: 1rem; line-height: 1.2; margin-block: .2rem }
+    .album-grid p { font-size: .83rem }
+    .album-rank { color: var(--blue); font-variant-numeric: tabular-nums; font-size: .76rem; font-weight: 740 }
+    .empty { color: var(--muted); align-self: start }
+
+    .chart { flex: 1; display: grid; align-content: center; gap: .75rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: .55rem; background: #1d2128 }
+    .months { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: .4rem }
+    .month {
+      display: grid; grid-template-rows: 2rem clamp(7rem, 23vh, 15rem) 2rem; align-items: center; justify-items: center;
+      padding: 0 .25rem; border: 1px solid transparent; border-radius: .35rem; background: transparent;
+      color: var(--muted); font-size: clamp(.72rem, 1.5vw, .93rem); font-variant-numeric: tabular-nums;
+    }
+    .month:hover, .month[aria-pressed="true"] { background: #2a3a50; color: var(--text) }
+    .month strong { color: var(--text); user-select: text }
+    .bar { width: 100%; height: 100%; display: flex; align-items: end; border-bottom: 1px solid #606d80 }
+    .bar::before { content: ""; display: block; width: 100%; height: var(--fill); border-radius: .25rem .25rem 0 0; background: #5a7397 }
+    .month[data-peak] .bar::before, .month[aria-pressed="true"] .bar::before { background: var(--blue) }
+    .month-detail { padding-block-start: .65rem; border-top: 1px solid var(--line); min-height: 2.1rem; color: var(--text); font-size: .93rem }
+
+    .deck-footer { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding-block-start: .8rem }
+    .position { color: var(--muted); font-size: .86rem; font-variant-numeric: tabular-nums }
+    .actions { display: flex; gap: .45rem }
+    .action { font-size: .87rem; font-weight: 650 }
+
+    @media (min-width: 48.01rem) and (max-height: 48rem) {
+      .slide { padding-block: 1.4rem; gap: 1rem }
+      .album-grid li { max-width: min(100%, 11rem) }
+    }
+    @media (max-width: 48rem) {
+      .topbar-inner, main { width: calc(100% - 1.5rem) }
+      .slide { min-height: 0 }
+      .deck[data-ready] .slide[inert] { contain: size }
+      .recap-main, .ranking-layout { grid-template-columns: 1fr; gap: 1rem }
+      .recap h1 br { display: none }
+      .hero-art { min-height: 10rem }
+      .hero-art > .art { width: min(52%, 10rem) }
+      .ranking-layout .feature:has(.art) { grid-template-columns: auto minmax(0, 1fr); column-gap: .85rem; align-items: start }
+      .feature .art { width: clamp(4.5rem, 20vw, 7rem); grid-row: span 4; margin: 0 }
+      .album-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+    }
+    @media (max-width: 35rem) {
+      .sections a { padding-inline: .5rem; font-size: .83rem }
+      .recap-leaders { grid-template-columns: 1fr }
+      .recap-leaders div { display: grid; grid-template-columns: 5.2rem 1fr; gap: .45rem }
+      .recap-leaders dd { margin: 0 }
+      .album-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+      .months { grid-template-columns: 1fr; gap: .2rem }
+      .month { grid-template: auto / 2.4rem minmax(0, 1fr) auto; gap: .45rem; min-height: 2rem; justify-items: start; padding-inline: .35rem }
+      .month strong { grid-column: 3; grid-row: 1 }
+      .bar { grid-column: 2; grid-row: 1; height: .65rem; border: 0; align-items: stretch }
+      .bar::before { width: var(--fill); height: 100%; border-radius: 1rem }
+    }
   </style>
 </head>
 <body>
+  {{$base := printf "/api/v1/reports/%s/%d/" .ListenerUUID .Year}}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="mark" aria-hidden="true"></span> Navidrome <small>Wrapped {{.Year}}</small></div>
+      <nav class="downloads" aria-label="Report downloads">
+        <a href="{{$base}}report.json" aria-label="Download JSON">JSON</a>
+        <a href="{{$base}}report.csv" aria-label="Download CSV">CSV</a>
+      </nav>
+    </div>
+  </header>
   <main>
-    <h1>Navidrome Wrapped {{.Year}}</h1>
-    <p><strong class="total">{{.Report.TotalPlays}}</strong> Total recorded plays</p>
-    <dl>
-      <div><dt>Unique tracks</dt><dd>{{.Report.UniqueTracks}}</dd></div>
-      <div><dt>Unresolved plays</dt><dd>{{.Report.UnresolvedPlays}}</dd></div>
-    </dl>
-    {{with .Report.TopTracks}}
-    <h2>Top tracks</h2>
-    <ol class="rankings">
-      {{range .}}
-      <li>
-        {{with .CoverDigest}}<img src="/api/v1/reports/{{$.ListenerUUID}}/{{$.Year}}/covers/{{.}}" alt="" loading="lazy">{{end}}
-        {{.Name}}{{with .ArtistName}}{{if .}} · {{.}}{{end}}{{end}} · {{.Plays}} plays
-      </li>
-      {{end}}
-    </ol>
-    {{end}}
-    {{with .Report.TopAlbums}}
-    <h2>Top albums</h2>
-    <ol class="rankings">
-      {{range .}}
-      <li>
-        {{with .CoverDigest}}<img src="/api/v1/reports/{{$.ListenerUUID}}/{{$.Year}}/covers/{{.}}" alt="" loading="lazy">{{end}}
-        {{.Name}}{{with .ArtistName}}{{if .}} · {{.}}{{end}}{{end}} · {{.Plays}} plays
-      </li>
-      {{end}}
-    </ol>
-    {{end}}
-    <nav aria-label="Report downloads">
-      <a href="/api/v1/reports/{{.ListenerUUID}}/{{.Year}}/report.json">Download JSON</a>
-      <a href="/api/v1/reports/{{.ListenerUUID}}/{{.Year}}/report.csv">Download CSV</a>
+    <nav class="sections" aria-label="Report sections">
+      <a href="#recap" aria-current="location">Recap</a>
+      <a href="#artists">Artists</a>
+      <a href="#tracks">Tracks</a>
+      <a href="#albums">Albums</a>
+      <a href="#activity">Activity</a>
     </nav>
+    <div class="deck" tabindex="0" role="region" aria-label="Wrapped cards">
+      <section id="recap" class="slide recap" aria-labelledby="recap-title">
+        <div class="recap-main">
+          <div>
+            <p class="eyebrow">January–November {{.Year}}</p>
+            <h1 id="recap-title">Your {{.Year}}<br> Wrapped</h1>
+            <dl class="metrics">
+              <div><dt>Total recorded plays</dt><dd class="total">{{number .Report.TotalPlays}}</dd></div>
+              <div><dt>Unique tracks</dt><dd>{{number .Report.UniqueTracks}}</dd></div>
+              {{with .Report.UnresolvedPlays}}<div><dt>Unresolved plays</dt><dd>{{number .}}</dd></div>{{end}}
+            </dl>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            {{$leadCover := ""}}
+            {{with .Report.TopAlbums}}{{$leadCover = (index . 0).CoverDigest}}{{end}}
+            {{if $leadCover}}
+              {{template "cover" (print $base "covers/" $leadCover)}}
+              {{if ge (len .Report.TopAlbums) 2}}
+                {{with (index .Report.TopAlbums 1).CoverDigest}}
+                  {{if ne . $leadCover}}{{template "cover" (print $base "covers/" .)}}{{end}}
+                {{end}}
+              {{end}}
+            {{else}}
+              {{$trackCover := ""}}
+              {{with .Report.TopTracks}}{{$trackCover = (index . 0).CoverDigest}}{{end}}
+              {{template "cover" (and $trackCover (print $base "covers/" $trackCover))}}
+            {{end}}
+          </div>
+        </div>
+        {{if or .Report.TopArtists .Report.TopTracks .Report.TopAlbums}}
+        <dl class="recap-leaders">
+          {{with .Report.TopArtists}}<div><dt>Top artist</dt><dd>{{(index . 0).Name}}</dd></div>{{end}}
+          {{with .Report.TopTracks}}<div><dt>Top track</dt><dd>{{(index . 0).Name}}</dd></div>{{end}}
+          {{with .Report.TopAlbums}}<div><dt>Top album</dt><dd>{{(index . 0).Name}}</dd></div>{{end}}
+        </dl>
+        {{end}}
+      </section>
+
+      <section id="artists" class="slide" aria-labelledby="artists-title">
+        <header class="slide-header"><h2 id="artists-title">Top artists</h2>{{if .Report.TopArtists}}<p class="subtle">Ranked by plays</p>{{end}}</header>
+        {{with .Report.TopArtists}}
+        {{$top := index . 0}}
+        <div class="ranking-layout">
+          <div class="feature">
+            <p class="eyebrow">Most played artist</p>
+            <h3>{{$top.Name}}</h3>
+            <p class="feature-stat">{{number $top.Plays}} {{if eq $top.Plays 1}}play{{else}}plays{{end}}</p>
+          </div>
+          <div class="rank-pages">
+            {{range rankPages .}}
+            <ol class="rank-list" data-rank-page start="{{(index . 0).Rank}}">
+              {{range .}}
+              <li>
+                <div class="rank-line"><span class="rank-copy">{{.Name}}</span><strong>{{number .Plays}}</strong></div>
+                <span class="rank-bar" style="--fill:{{percent .Plays $top.Plays}}%" aria-hidden="true"></span>
+              </li>
+              {{end}}
+            </ol>
+            {{end}}
+          </div>
+        </div>
+        {{else}}<p class="empty">No artist rankings for this report.</p>{{end}}
+      </section>
+
+      <section id="tracks" class="slide" aria-labelledby="tracks-title">
+        <header class="slide-header"><h2 id="tracks-title">Top tracks</h2>{{if .Report.TopTracks}}<p class="subtle">Ranked by plays</p>{{end}}</header>
+        {{with .Report.TopTracks}}
+        {{$top := index . 0}}
+        <div class="ranking-layout">
+          <div class="feature">
+            {{template "cover" (and $top.CoverDigest (print $base "covers/" $top.CoverDigest))}}
+            <p class="eyebrow">Most played track</p>
+            <h3>{{$top.Name}}</h3>
+            {{with $top.ArtistName}}<p class="subtle">{{.}}</p>{{end}}
+            <p class="feature-stat">{{number $top.Plays}} {{if eq $top.Plays 1}}play{{else}}plays{{end}}</p>
+          </div>
+          <div class="rank-pages">
+            {{range rankPages .}}
+            <ol class="rank-list" data-rank-page start="{{(index . 0).Rank}}">
+              {{range .}}
+              <li>
+                <div class="rank-line">
+                  {{template "cover" (and .CoverDigest (print $base "covers/" .CoverDigest))}}
+                  <span class="rank-copy">{{.Name}}{{with .ArtistName}}<small>{{.}}</small>{{end}}</span>
+                  <strong>{{number .Plays}}</strong>
+                </div>
+              </li>
+              {{end}}
+            </ol>
+            {{end}}
+          </div>
+        </div>
+        {{else}}<p class="empty">No track rankings for this report.</p>{{end}}
+      </section>
+
+      <section id="albums" class="slide" aria-labelledby="albums-title">
+        <header class="slide-header"><h2 id="albums-title">Top albums</h2>{{if .Report.TopAlbums}}<p class="subtle">Ranked by plays</p>{{end}}</header>
+        {{with .Report.TopAlbums}}
+        <div class="rank-pages">
+          {{range rankPages .}}
+          <ol class="album-grid" data-rank-page start="{{(index . 0).Rank}}" role="list">
+            {{range .}}
+            <li>
+              {{template "cover" (and .CoverDigest (print $base "covers/" .CoverDigest))}}
+              <span class="album-rank">#{{.Rank}}</span>
+              <h3>{{.Name}}</h3>
+              {{with .ArtistName}}<p class="subtle">{{.}}</p>{{end}}
+              <p>{{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}</p>
+            </li>
+            {{end}}
+          </ol>
+          {{end}}
+        </div>
+        {{else}}<p class="empty">No album rankings for this report.</p>{{end}}
+      </section>
+
+      <section id="activity" class="slide" aria-labelledby="activity-title">
+        <header class="slide-header">
+          <div><p class="eyebrow">January–November · {{.Report.Timezone}}</p><h2 id="activity-title">Monthly activity</h2></div>
+          <p class="subtle">Recorded plays</p>
+        </header>
+        <div class="chart">
+          <div class="months" role="group" aria-label="Plays by month">
+            {{range months .Report.MonthlyPlays}}
+            <button type="button" class="month" data-month="{{.Name}}" {{if .Peak}}data-peak{{end}} aria-label="{{.Name}}, {{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}">
+              <strong>{{number .Plays}}</strong><span class="bar" style="--fill:{{.Percent}}%" aria-hidden="true"></span><span>{{.Short}}</span>
+            </button>
+            {{end}}
+          </div>
+          <p class="month-detail" role="status" hidden></p>
+        </div>
+      </section>
+    </div>
+
+    <footer class="deck-footer" hidden>
+      <p class="position" aria-live="polite"></p>
+      <div class="actions">
+        <button class="action" type="button" data-prev>← Previous</button>
+        <button class="action" type="button" data-next>Next →</button>
+      </div>
+    </footer>
   </main>
+
+  <script>
+    const deck = document.querySelector(".deck");
+    const slides = [...deck.querySelectorAll(".slide")];
+    const links = [...document.querySelectorAll(".sections a")];
+    const footer = document.querySelector(".deck-footer");
+    const previous = footer.querySelector("[data-prev]");
+    const next = footer.querySelector("[data-next]");
+    const position = footer.querySelector(".position");
+    let active = -1;
+
+    function selectSlide(index, updateURL) {
+      if (active === index) return;
+      active = index;
+      for (const [i, slide] of slides.entries()) {
+        slide.inert = i !== index;
+        if (i === index) links[i].setAttribute("aria-current", "location");
+        else links[i].removeAttribute("aria-current");
+      }
+      if (updateURL) history.replaceState(null, "", links[index].hash);
+      position.textContent = links[index].textContent + " · " + (index + 1) + " of " + slides.length;
+      previous.disabled = index === 0;
+      next.disabled = index === slides.length - 1;
+    }
+
+    function goTo(index, updateURL = true) {
+      if (index < 0 || index >= slides.length) return;
+      if (slides[active]?.contains(document.activeElement)) deck.focus({preventScroll: true});
+      deck.scrollLeft = slides[index].offsetLeft;
+      selectSlide(index, updateURL);
+    }
+
+    function openHash() {
+      goTo(Math.max(0, links.findIndex(link => link.hash === location.hash)), false);
+    }
+
+    for (const [i, link] of links.entries()) {
+      link.addEventListener("click", event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        goTo(i);
+      });
+    }
+    previous.addEventListener("click", () => {
+      goTo(active - 1);
+      if (previous.disabled) next.focus({preventScroll: true});
+    });
+    next.addEventListener("click", () => {
+      goTo(active + 1);
+      if (next.disabled) previous.focus({preventScroll: true});
+    });
+    deck.addEventListener("keydown", event => {
+      if (event.target !== deck || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      event.preventDefault();
+      goTo(active + (event.key === "ArrowRight" ? 1 : -1));
+    });
+    window.addEventListener("hashchange", openHash);
+
+    for (const group of deck.querySelectorAll(".rank-pages")) {
+      const pages = [...group.querySelectorAll("[data-rank-page]")];
+      if (pages.length < 2) continue;
+      const controls = document.createElement("div");
+      controls.className = "page-controls";
+      controls.setAttribute("role", "group");
+      controls.setAttribute("aria-label", "Ranking pages");
+      const label = document.createElement("span");
+      label.textContent = "Ranks";
+      controls.append(label);
+      const buttons = pages.map((page, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = page.start + "–" + (page.start + page.children.length - 1);
+        button.addEventListener("click", () => showPage(index));
+        controls.append(button);
+        return button;
+      });
+      function showPage(index) {
+        for (const [i, page] of pages.entries()) {
+          page.hidden = i !== index;
+          buttons[i].setAttribute("aria-pressed", i === index);
+        }
+      }
+      group.append(controls);
+      showPage(0);
+    }
+
+    const months = [...deck.querySelectorAll(".month")];
+    const monthDetail = deck.querySelector(".month-detail");
+    const peak = months.find(month => month.hasAttribute("data-peak"));
+    function selectMonth(selected) {
+      for (const month of months) month.setAttribute("aria-pressed", month === selected);
+      const label = selected.getAttribute("aria-label").replace(", ", " · ");
+      monthDetail.textContent = label + (selected.hasAttribute("data-peak") ? " · Busiest month" : "");
+    }
+    for (const month of months) month.addEventListener("click", () => selectMonth(month));
+    monthDetail.hidden = false;
+    if (peak) selectMonth(peak);
+    else monthDetail.textContent = "No plays in this report.";
+
+    footer.hidden = false;
+    deck.dataset.ready = "";
+    openHash();
+    const observer = new IntersectionObserver(entries => {
+      const visible = entries.find(entry => entry.intersectionRatio >= .6);
+      if (visible) selectSlide(slides.indexOf(visible.target), true);
+    }, {root: deck, threshold: .6});
+    for (const slide of slides) observer.observe(slide);
+  </script>
 </body>
 </html>
+
+{{define "cover"}}<span class="art">{{if .}}<img src="{{.}}" alt="" loading="lazy" decoding="async">{{else}}<span class="record" aria-hidden="true"></span>{{end}}</span>{{end}}
