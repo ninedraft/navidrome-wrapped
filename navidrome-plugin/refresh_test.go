@@ -37,7 +37,7 @@ func TestResolveRefreshWindow(t *testing.T) {
 			config := pluginConfig{
 				"ingest_url":      "https://wrapped.example.com/api/v1/reports",
 				"ingest_token":    "shared-token",
-				"report_timezone": "Europe/Nicosia",
+				"report_timezone": "Asia/Nicosia",
 				"report_year":     tt.override,
 			}
 			settings, err := wrapped.ResolveRefresh(config.get, tt.schedule, started)

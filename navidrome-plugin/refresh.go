@@ -12,6 +12,7 @@ import (
 
 	"github.com/navidrome/navidrome/plugins/pdk/go/host"
 	"github.com/navidrome/navidrome/plugins/pdk/go/types"
+	"github.com/ninedraft/navidrome-wrapped/internal/reportwindow"
 )
 
 const onLoadScheduleID = "on-load"
@@ -105,14 +106,13 @@ func resolveRefresh(getConfig func(string) (string, bool), scheduleID string, st
 		}
 	}
 
-	start := time.Date(year, time.January, 1, 0, 0, 0, 0, location).Unix()
-	cutoff := time.Date(year, time.December, 1, 0, 0, 0, 0, location).Unix()
+	start, end := reportwindow.Bounds(year, location, started)
 	return refreshSettings{
 		IngestURL:   ingestURL,
 		IngestToken: token,
 		Location:    location,
 		Year:        year,
-		StartUnix:   start,
-		EndUnix:     min(cutoff, started.Unix()),
+		StartUnix:   start.Unix(),
+		EndUnix:     end.Unix(),
 	}, nil
 }

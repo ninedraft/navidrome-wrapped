@@ -129,6 +129,7 @@ func TestUploadSnapshotValidation(t *testing.T) {
 		{"before January start", firstPlay, strconv.Quote(start.Add(-time.Millisecond).Format(time.RFC3339Nano)), http.StatusBadRequest},
 		{"before December cutoff", firstPlay, strconv.Quote(cutoff.Add(-time.Millisecond).Format(time.RFC3339Nano)), http.StatusNoContent},
 		{"December cutoff", firstPlay, strconv.Quote(cutoff.Format(time.RFC3339Nano)), http.StatusBadRequest},
+		{"before rounded collection start", generatedAt, `"2026-01-03T19:00:01.999Z"`, http.StatusNoContent},
 		{"at rounded collection start", generatedAt, `"2026-01-03T19:00:00.999Z"`, http.StatusBadRequest},
 		{"unknown timezone", "Asia/Nicosia", "Time/Zone", http.StatusBadRequest},
 		{"process timezone", "Asia/Nicosia", "Local", http.StatusBadRequest},

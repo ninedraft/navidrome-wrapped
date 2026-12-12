@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/ninedraft/navidrome-wrapped/internal/reportwindow"
 )
 
 type reportUpload struct {
@@ -99,15 +101,12 @@ func (upload reportUpload) validate() error {
 		return errors.New("first_play is required")
 	}
 	if firstPlay := r.FirstPlay.value; firstPlay != nil {
-		year := int(upload.Year)
-		start := time.Date(year, time.January, 1, 0, 0, 0, 0, loc).UnixMilli()
-		cutoff := time.Date(year, time.December, 1, 0, 0, 0, 0, loc).UnixMilli()
-		end := min(cutoff, upload.GeneratedAt.Truncate(time.Second).UnixMilli())
+		start, end := reportwindow.Bounds(int(upload.Year), loc, upload.GeneratedAt)
 		firstPlayUnix := firstPlay.UnixMilli()
 		if firstPlay.Nanosecond()%int(time.Millisecond) != 0 {
 			return errors.New("first_play must have millisecond precision")
 		}
-		if *r.TotalPlays == 0 || firstPlayUnix < start || firstPlayUnix >= end {
+		if *r.TotalPlays == 0 || firstPlayUnix < start.UnixMilli() || firstPlayUnix >= end.UnixMilli() {
 			return errors.New("first_play is outside the report window")
 		}
 	}
