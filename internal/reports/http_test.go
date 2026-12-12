@@ -37,10 +37,10 @@ func TestPrivateReports(t *testing.T) {
 		}
 	})
 	mux := http.NewServeMux()
-	ingest.Register(mux, pool, []byte("test-token"))
+	cutoff := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+	ingest.Register(mux, pool, []byte("test-token"), func() time.Time { return cutoff })
 	reports.Register(mux, pool, queries)
 
-	cutoff := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
 	listening := fmt.Sprintf(`{
 		"timezone":"UTC","first_play":%q,"total_plays":4,"unique_tracks":3,"unresolved_plays":1,
 		"monthly_plays":[0,0,0,0,0,0,0,0,0,0,4,0],

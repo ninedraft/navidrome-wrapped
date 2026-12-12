@@ -29,7 +29,7 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	pool := testdb.Open(t)
 	queries := db.New(pool)
 	mux := http.NewServeMux()
-	ingest.Register(mux, pool, []byte("test-token"))
+	ingest.Register(mux, pool, []byte("test-token"), time.Now)
 	reports.Register(mux, pool, queries)
 
 	// The native PDK stubs share these mocks across callbacks.

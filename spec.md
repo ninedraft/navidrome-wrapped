@@ -44,7 +44,7 @@ The plugin sends one `application/json` request per listener and year to `POST /
 Set `generated_at` when collection starts. Send RFC 3339 timestamps at millisecond precision. Retry once with the same body after a transport error or `5xx` response. Leave further attempts to the next refresh.
 
 - `204` for a committed snapshot or a valid upload with an equal or older generation timestamp.
-- `400` for malformed JSON or invalid report data. Require one JSON object followed by EOF.
+- `400` for malformed JSON or invalid report data, including `generated_at` more than five minutes ahead of the service clock. Require one JSON object followed by EOF.
 - `401` for a missing or invalid bearer token.
 - `413` if reading exceeds 8 MiB. Apply `http.MaxBytesReader` before decoding. [Go HTTP docs](https://pkg.go.dev/net/http#MaxBytesReader)
 - `415` for a missing or unsupported content type.
@@ -220,7 +220,7 @@ CREATE INDEX report_rankings_cover_blob_idx ON report_rankings (cover_blob_id);
 
 Use `NULL` for an unavailable first play. Validate the timezone and check that any first play falls within the report window. Require monthly counts to sum to total plays, December to be zero, and ranks to follow play count.
 
-Resolve the listener and upsert the report in one transaction. Replace its month and ranking rows only if the report is new or its generation time is strictly newer. Read the report and its child rows in one read transaction for pages and exports.
+Before any writes, reject uploads whose `generated_at` exceeds the service clock plus five minutes. Accept the boundary and store generation times as Unix milliseconds. Resolve the listener and upsert the report in one transaction. Replace its month and ranking rows only if the report is new or its generation time is strictly newer. Read the report and its child rows in one read transaction for pages and exports.
 
 Use the raw SHA-256 digest of the re-encoded bytes as `blobs.id` and derive `mimetype` from the output format. Reuse an existing blob with the same digest. Write blobs and ranking references in the report transaction. Remove a blob when its last ranking reference is removed. Serve covers under the report's access rules.
 

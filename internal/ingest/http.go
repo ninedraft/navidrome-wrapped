@@ -11,12 +11,13 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"time"
 )
 
 const maxUploadBytes = 8 << 20
 
 // Register adds the authenticated report upload route to mux.
-func Register(mux *http.ServeMux, pool *sql.DB, token []byte) {
+func Register(mux *http.ServeMux, pool *sql.DB, token []byte, now func() time.Time) {
 	tokenHash := sha256.Sum256(token)
 	mux.HandleFunc("POST /api/v1/reports", func(w http.ResponseWriter, r *http.Request) {
 		scheme, credential, _ := strings.Cut(r.Header.Get("Authorization"), " ")
@@ -45,7 +46,7 @@ func Register(mux *http.ServeMux, pool *sql.DB, token []byte) {
 			http.Error(w, "expected one valid report JSON object", http.StatusBadRequest)
 			return
 		}
-		if err := upload.validate(); err != nil {
+		if err := upload.validate(now()); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}

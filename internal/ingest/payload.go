@@ -77,7 +77,7 @@ func (r reportBody) rankings() [3]rankingGroup {
 	}
 }
 
-func (upload reportUpload) validate() error {
+func (upload reportUpload) validate(now time.Time) error {
 	if strings.TrimSpace(upload.Username) == "" {
 		return errors.New("navidrome_username is required")
 	}
@@ -85,6 +85,9 @@ func (upload reportUpload) validate() error {
 	if upload.SchemaVersion != 1 || upload.Year < 1 || upload.Year > 9999 ||
 		generatedAt < 0 || generatedAt > 253402300799999 || upload.GeneratedAt.Nanosecond()%int(time.Millisecond) != 0 {
 		return errors.New("invalid schema_version, year, or generated_at")
+	}
+	if upload.GeneratedAt.After(now.Add(5 * time.Minute)) {
+		return errors.New("generated_at is more than five minutes ahead of server time")
 	}
 	r := upload.Report
 	loc, err := time.LoadLocation(r.Timezone)

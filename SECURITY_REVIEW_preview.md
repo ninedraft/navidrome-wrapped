@@ -9,7 +9,7 @@ The service relies on the proxy to establish listener identity. Local tests pass
 | ID | Severity | Confidence | Finding |
 | --- | --- | --- | --- |
 | WR-1 | High if the boundary is misconfigured | High | The isolated preview enforces the proxy identity boundary. Other deployments depend on their proxy and network settings. |
-| WR-2 | Low | High | A valid ingest request with a far-future generation time can suppress later legitimate refreshes. |
+| WR-2 | Low | High | Ingest rejects generation times more than five minutes ahead of the service clock. The preview audit found no affected snapshots. |
 | WR-3 | Low | High for the affected code path | Authenticated ingest uses the affected media-type parser in Go 1.27.4. |
 | WR-4 | Low if the proxy streams uploads without deadlines | High for the backend configuration | The backend bounds upload size and header read time. It relies on deployment controls to bound body read time. |
 
@@ -31,9 +31,11 @@ Verified on the local Navidrome v0.65.0 and Nginx 1.28.3 preview described in [t
 
 ### WR-2. Future timestamps can indefinitely suppress newer collections
 
-Ingest accepts a client-supplied generation timestamp through year 9999. SQLite replaces a snapshot only when the submitted timestamp strictly exceeds the stored one. A misconfigured uploader clock, or misuse of a valid ingest token, can cause ordinary refreshes for that listener and year to receive `204` while leaving the future-dated snapshot in place. See [timestamp validation](internal/ingest/payload.go#L78) and [snapshot upsert](internal/storage/queries/ingest.sql#L9).
+The reviewed version accepted a client-supplied generation timestamp through year 9999. SQLite replaces a snapshot only when the submitted timestamp strictly exceeds the stored one. A misconfigured uploader clock, or misuse of a valid ingest token, could cause ordinary refreshes for that listener and year to receive `204` while leaving the future-dated snapshot in place. See [snapshot upsert](internal/storage/queries/ingest.sql#L9).
 
-Reject timestamps beyond a small documented clock-skew allowance relative to server time. Preserve timestamp ordering for legitimate retries and historical backfills.
+Ingest now returns `400` before writing when `generated_at` is more than five minutes ahead of the service clock. Fixed-clock HTTP tests verify that a timestamp one millisecond beyond the limit leaves the stored snapshot intact and that a subsequent upload at the boundary replaces it. Valid equal and older retries and historical backfills return `204`. [Validation](internal/ingest/payload.go) · [Ingest contract](spec.md#ingest)
+
+A read-only audit of a verified copy of the active preview SQLite database and WAL on December 12, 2026 at 09:02:44 UTC found three snapshots and zero above the five-minute limit. The latest stored generation was `2026-12-12T04:00:00.057Z`.
 
 ### WR-3. Media-type parsing uses an affected Go standard library version
 

@@ -62,7 +62,7 @@ func run() (int, error) {
 	}()
 
 	mux := http.NewServeMux()
-	ingest.Register(mux, pool, token)
+	ingest.Register(mux, pool, token, time.Now)
 	reports.Register(mux, pool, queries)
 	server := http.Server{
 		Addr:              cmp.Or(os.Getenv("WRAPPED_ADDR"), "127.0.0.1:8080"),

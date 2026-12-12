@@ -54,7 +54,9 @@ func newUploadRoute(t *testing.T) (*http.ServeMux, *sql.DB) {
 	t.Helper()
 	pool := testdb.Open(t)
 	mux := http.NewServeMux()
-	ingest.Register(mux, pool, []byte("test-token"))
+	ingest.Register(mux, pool, []byte("test-token"), func() time.Time {
+		return time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
+	})
 	return mux, pool
 }
 
@@ -365,6 +367,12 @@ func TestUploadSnapshotReplacement(t *testing.T) {
 		t.Fatalf("unexpected initial rankings: %+v", r)
 	}
 
+	overLimit := strings.Replace(emptyUpload, "04:00:00.001Z", "12:05:00.001Z", 1)
+	checkUpload(overLimit, http.StatusBadRequest)
+	if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, initial) {
+		t.Fatalf("out-of-bounds upload changed the snapshot: %+v", got)
+	}
+
 	checkUpload(populated, http.StatusNoContent)
 	checkUpload(strings.Replace(emptyUpload, "2026-12-01T04:00:00.001Z", "2026-12-01T06:00:00+02:00", 1), http.StatusNoContent)
 	checkUpload(strings.Replace(emptyUpload, "2026-12-01T04:00:00.001Z", "2026-12-01T03:59:59.999Z", 1), http.StatusNoContent)
@@ -389,11 +397,13 @@ func TestUploadSnapshotReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	checkUpload(emptyUpload, http.StatusNoContent)
+	atLimit := strings.Replace(emptyUpload, "04:00:00.001Z", "12:05:00.000Z", 1)
+	checkUpload(atLimit, http.StatusNoContent)
 	checkUpload(validUpload, http.StatusNoContent)
 	checkUpload(strings.Replace(emptyUpload, `"year":2026`, `"year":2025`, 1), http.StatusNoContent)
 	latest := readSnapshot(t, q, 2026)
-	if report := latest.report; report.ListenerUUID != id || report.GeneratedAtUnix != 1796097600001 ||
+	boundary := time.Date(2026, time.December, 1, 12, 5, 0, 0, time.UTC)
+	if report := latest.report; report.ListenerUUID != id || report.GeneratedAtUnix != boundary.UnixMilli() ||
 		report.TotalPlays != 0 || report.FirstPlayUnix.Valid || report.Timezone != "UTC" {
 		t.Fatalf("unexpected replacement report: %+v", report)
 	}
