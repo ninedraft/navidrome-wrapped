@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -42,22 +43,27 @@ func (wrappedPlugin) OnCallback(request scheduler.SchedulerCallbackRequest) erro
 		return fmt.Errorf("list users assigned to Wrapped: %w", err)
 	}
 	for _, user := range users {
-		scrobbles, err := fetchScrobbles(host.ScrobbleRetrieverGetScrobbles, user.UserName, settings.StartUnix, settings.EndUnix)
-		if err != nil {
-			pdk.Log(pdk.LogWarn, err.Error())
-			continue
+		if err := refreshListener(settings, user.UserName, started); err != nil {
+			pdk.Log(pdk.LogWarn, fmt.Sprintf("Wrapped refresh for %q (%d): %v", user.UserName, settings.Year, err))
 		}
-		tracks, err := resolveTracks(host.MatcherMatchSongs, user.UserName, scrobbles)
-		if err != nil {
-			pdk.Log(pdk.LogWarn, err.Error())
-			continue
-		}
-		report := aggregateReport(settings, scrobbles, tracks)
-		if err := uploadSnapshot(host.HTTPSend, host.SubsonicAPICallRaw, settings, user.UserName, started, report); err != nil {
-			pdk.Log(pdk.LogWarn, fmt.Sprintf("Upload Wrapped snapshot for %q (%d): %v", user.UserName, settings.Year, err))
-			continue
-		}
-		pdk.Log(pdk.LogDebug, fmt.Sprintf("Uploaded %d plays across %d distinct media files for %q", report.TotalPlays, report.UniqueTracks, user.UserName))
 	}
+	return nil
+}
+
+func refreshListener(settings refreshSettings, username string, started time.Time) error {
+	// Host error details can contain credentials.
+	scrobbles, err := fetchScrobbles(host.ScrobbleRetrieverGetScrobbles, username, settings.StartUnix, settings.EndUnix)
+	if err != nil {
+		return errors.New("fetch scrobbles failed")
+	}
+	tracks, err := resolveTracks(host.MatcherMatchSongs, username, scrobbles)
+	if err != nil {
+		return errors.New("match scrobbled tracks failed")
+	}
+	report := aggregateReport(settings, scrobbles, tracks)
+	if err := uploadSnapshot(host.HTTPSend, host.SubsonicAPICallRaw, settings, username, started, report); err != nil {
+		return fmt.Errorf("upload snapshot: %w", err)
+	}
+	pdk.Log(pdk.LogDebug, fmt.Sprintf("Uploaded %d plays across %d distinct media files for %q", report.TotalPlays, report.UniqueTracks, username))
 	return nil
 }

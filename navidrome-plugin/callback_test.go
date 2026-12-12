@@ -46,7 +46,13 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	}
 	pdk.PDKMock.On("Log", pdk.LogInfo, mock.Anything).Return().Twice()
 	pdk.PDKMock.On("Log", pdk.LogDebug, mock.Anything).Return().Times(3)
-	pdk.PDKMock.On("Log", pdk.LogWarn, mock.Anything).Return().Twice()
+	for _, warning := range []string{
+		`Wrapped refresh for "alice" (2025): fetch scrobbles failed`,
+		`Wrapped refresh for "bob" (2025): match scrobbled tracks failed`,
+		`Wrapped refresh for "rejected" (2025): upload snapshot: ingest returned HTTP 401`,
+	} {
+		pdk.PDKMock.On("Log", pdk.LogWarn, warning).Return().Once()
+	}
 	host.SchedulerMock.On("ScheduleRecurring", "0 4 * * *", "", "nightly").Return("nightly", nil).Once()
 	host.SchedulerMock.On("ScheduleOneTime", int32(1), "", "on-load").Return("on-load", nil).Once()
 
@@ -57,7 +63,7 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 
 	users := []host.User{{UserName: "alice"}, {UserName: "bob"}}
 	host.UsersMock.On("GetUsers").Return(users, nil).Once()
-	host.UsersMock.On("GetUsers").Return([]host.User{users[0], users[1], {UserName: "empty"}}, nil).Once()
+	host.UsersMock.On("GetUsers").Return([]host.User{users[0], users[1], {UserName: "rejected"}, {UserName: "empty"}}, nil).Once()
 	from := time.Date(2024, time.December, 31, 22, 0, 0, 0, time.UTC)
 	until := time.Date(2025, time.November, 30, 22, 0, 0, 0, time.UTC)
 	bounds := host.ScrobbleOptions{
@@ -90,11 +96,15 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	next := bounds
 	next.Offset = 1
 	host.ScrobbleRetrieverMock.On("GetScrobbles", "alice", bounds).Return(plays, &next, nil).Once()
-	host.ScrobbleRetrieverMock.On("GetScrobbles", "alice", next).Return(nil, nil, errors.New("page failed")).Once()
+	host.ScrobbleRetrieverMock.On("GetScrobbles", "alice", next).Return(nil, nil, errors.New("page failed with token test-token")).Once()
 	host.ScrobbleRetrieverMock.On("GetScrobbles", "bob", bounds).Return(plays, nil, nil).Once()
 	host.MatcherMock.On("MatchSongs", song, host.MatchOptions{Username: "bob"}).
-		Return(nil, errors.New("lookup failed")).Once()
+		Return(nil, errors.New("lookup failed with token test-token")).Once()
+	host.ScrobbleRetrieverMock.On("GetScrobbles", "rejected", bounds).Return(nil, nil, nil).Once()
 	host.ScrobbleRetrieverMock.On("GetScrobbles", "empty", bounds).Return(nil, nil, nil).Once()
+	host.HTTPMock.On("Send", mock.MatchedBy(func(upload host.HTTPRequest) bool {
+		return bytes.Contains(upload.Body, []byte(`"navidrome_username":"rejected"`))
+	})).Return(&host.HTTPResponse{StatusCode: http.StatusUnauthorized}, nil).Once()
 	host.HTTPMock.On("Send", mock.Anything).Return(&host.HTTPResponse{StatusCode: http.StatusNoContent}, nil).
 		Run(func(args mock.Arguments) {
 			upload := args.Get(0).(host.HTTPRequest)
