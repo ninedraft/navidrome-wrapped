@@ -260,7 +260,7 @@ For `wrapped.example.com`, configure the HTTPS proxy as follows.
 - The service applies its embedded SQLite migrations with `github.com/pressly/goose/v3` v3.30.2 before opening the HTTP listener.
 - `sqlc` generates typed Go query methods from SQLite SQL for `database/sql`. Enable `emit_prepared_queries` for the read query set and initialize it with the generated `Prepare` function. [sqlc](https://sqlc.dev/) · [Prepared queries](https://docs.sqlc.dev/en/latest/howto/prepared_query.html)
 
-Pin `sqlc` and other linter and code generator versions under `[tools]` in `mise.toml`. Install them with `mise install` and run them with `mise exec -- <command>`. [mise tool configuration](https://mise.jdx.dev/dev-tools/). Use mise lock file and always pin exact versions.
+Pin `sqlc`, `golangci-lint`, and GoReleaser (2.20.6) under `[tools]` in `mise.toml`. Install exact tool versions from `mise.lock` with `mise install --locked` and run them with `mise exec -- <command>`. [mise tool configuration](https://mise.jdx.dev/dev-tools/)
 
 ### Useful Go packages
 
@@ -285,3 +285,5 @@ Register extensions on each database connection as needed. [Driver extension cat
 `make build-plugin` builds `dist/navidrome-wrapped.ndp` using `go tool zip` from `github.com/ninedraft/stdcmd/archive/zip` and includes `LICENSE` in the archive. The plugin registers the schedule, resolves settings and the report window on each refresh, and logs the selected year.
 
 `make build-service` builds `dist/navidrome-wrapped` and puts the license at `dist/LICENSE` for distribution alongside the service binary. See the [README](README.md) for the build and sqlc commands.
+
+GitHub Actions runs build, coverage, race, and lint checks on pull requests and branch or tag pushes. After CI passes on a pushed version tag (`v*`), GoReleaser publishes service archives for Linux and macOS on amd64 and arm64, `navidrome-wrapped.ndp`, and a SHA-256 checksum file covering all five artifacts. See the [release rehearsal in the README](README.md#ci-and-releases).

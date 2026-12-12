@@ -1,0 +1,26 @@
+version: 2
+dist: dist/goreleaser
+
+before:
+  hooks:
+    - make build-plugin
+
+builds:
+  - main: ./cmd/navidrome-wrapped
+    binary: navidrome-wrapped
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+
+release:
+  extra_files:
+    - glob: dist/navidrome-wrapped.ndp
+
+checksum:
+  extra_files:
+    - glob: dist/navidrome-wrapped.ndp

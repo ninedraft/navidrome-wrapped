@@ -11,6 +11,21 @@ With Go 1.27.5 and Make installed, run these from the repository root.
 | `make build-plugin` | Installable plugin at `dist/navidrome-wrapped.ndp` with `LICENSE` inside |
 | `make build-service` | Service binary at `dist/navidrome-wrapped` with `dist/LICENSE` to distribute alongside it |
 
+## CI and releases
+
+GitHub Actions builds both artifacts, uploads the Go coverage profile as `go-coverage`, and runs race tests and lint on pull requests and branch or tag pushes. Pushing a version tag such as `v0.1.0` publishes service archives for Linux and macOS on amd64 and arm64, the installable `.ndp` plugin, and SHA-256 checksums after CI passes.
+
+Rehearse a release locally with Go, Make, and mise installed.
+
+```sh
+mise install --locked
+mise exec -- goreleaser check
+mise exec -- goreleaser release --snapshot --clean
+unzip -Z1 dist/navidrome-wrapped.ndp
+```
+
+The snapshot writes service archives and checksums to `dist/goreleaser/` and the plugin to `dist/navidrome-wrapped.ndp`.
+
 ## Local preview
 
 Run the [isolated Navidrome v0.65.0 preview](preview/README.md) to generate fixture reports and verify proxy access and ingest limits.
