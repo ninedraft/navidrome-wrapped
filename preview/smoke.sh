@@ -263,6 +263,8 @@ if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
     jq 'del(.listener_uuid) | .navidrome_username = "listener-a"' "$dir/report-before.json" > "$dir/replay.json"
     printf 'Authorization: Bearer %s\n' "$(cat "$dir/ingest-token")" > "$dir/ingest-header"
     local_expect 204 "$ingest" -H @/wrapped-upload-headers --data-binary @- < "$dir/replay.json"
+    jq '.generated_at = "2025-12-01T04:00:00Z"' "$dir/replay.json" |
+        local_expect 204 "$ingest" -H @/wrapped-upload-headers --data-binary @-
     local_expect 401 "$ingest" --data '{}'
     local_expect 401 "$ingest" -H 'Authorization: Bearer incorrect' --data '{}'
     { dd if=/dev/zero bs=1048576 count=8 2>/dev/null; printf x; } |
@@ -275,9 +277,15 @@ if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
         printf 'The report socket directory is reachable by an unrelated account.\n' >&2
         exit 1
     fi
-    status=0
-    compose exec -T navidrome curl -s --connect-timeout 2 -o /dev/null "http://${PREVIEW_PROXY_IP}:$local_port/" || status=$?
-    test "$status" = 7
+    docker run --rm --network "${COMPOSE_PROJECT_NAME}_default" --entrypoint /bin/sh "$PREVIEW_NAVIDROME_IMAGE" -ec '
+        curl -fsS --max-time 5 -o /dev/null "http://$1:4533/"
+        status=0
+        curl -s --max-time 5 -o /dev/null "http://$1:$2/api/v1/reports" || status=$?
+        if [ "$status" -ne 7 ]; then
+            printf "Expected the peer connection to ingest to be refused, got curl exit %s.\n" "$status" >&2
+            exit 1
+        fi
+    ' sh "$PREVIEW_PROXY_IP" "$local_port"
 
     before=$(snapshot_versions)
     set_plugin false 2025
@@ -288,13 +296,30 @@ if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
     wait_for_log 'ingest_url must use HTTP or HTTPS with 127.0.0.1 or [::1]' 1
     test "$(snapshot_versions)" = "$before"
 
-    compose exec -T -u 10001:101 wrapped /package/scripts/start-stop-status restart
+    compose exec -T -u 10001:101 wrapped sh -ec '
+        printf "8080\n" > /state/private/ingest-port
+        /package/scripts/start-stop-status restart
+    '
     compose exec -T -u 10001:101 wrapped /package/scripts/start-stop-status status
     as_user listener-a https -f --retry 5 --retry-all-errors --max-time 5 "$base$report_path" > "$dir/report-after.json"
     cmp "$dir/report-before.json" "$dir/report-after.json"
+    ingest=http://127.0.0.1:8080/api/v1/reports
     local_expect 204 "$ingest" -H @/wrapped-upload-headers --data-binary @- < "$dir/replay.json"
+
+    last_generation=$(query_reports 'SELECT max(generated_at_unix) FROM reports WHERE year=2025;')
+    set_plugin false 2025
+    set_plugin true 2025
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        refreshed=$(query_reports "SELECT count(*) FROM reports WHERE year=2025 AND generated_at_unix > $last_generation;")
+        if [ "$refreshed" -eq 2 ]; then break; fi
+        sleep 1
+    done
+    if [ "$refreshed" -ne 2 ]; then
+        printf 'Expected two new reports after restarting on port 8080, got %s.\n' "$refreshed" >&2
+        exit 1
+    fi
     check_redaction
-    printf 'Packaged loopback upload, limits, HTTPS ownership, redirects, restart persistence and redaction passed.\n'
+    printf 'Packaged loopback ingest, peer isolation, HTTPS ownership, restart persistence and fresh uploads on port 8080 passed.\n'
     exit 0
 fi
 

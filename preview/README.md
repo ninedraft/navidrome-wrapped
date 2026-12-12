@@ -75,7 +75,9 @@ the SPK for the Docker host's architecture. It starts Wrapped under a dedicated
 unprivileged identity with a fixture token. Navidrome v0.65.0 shares the service's
 network namespace and uploads over HTTP on `127.0.0.1:18080`. The HTTPS proxy
 uses the group-restricted report socket. The run checks on-load backfill,
-nightly schedule registration, ingest authorization and size limits, redirect
-refusal, report ownership, and fixture secret redaction. It restarts Wrapped
-through the packaged script and checks that the saved report and token still
-work. Its logs are written under `dist/synology-preview.*`.
+nightly schedule registration, ingest authorization and size limits, stale
+uploads, redirect refusal, report ownership, and fixture secret redaction.
+A peer on the bridge network can reach Navidrome and gets a connection refusal
+on the ingest port. The run restarts Wrapped on port `8080` through the packaged
+script, verifies the saved report and token, and checks that Navidrome uploads
+fresh reports over the new port. Logs are written under `dist/synology-preview.*`.

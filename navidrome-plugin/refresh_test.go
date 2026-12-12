@@ -109,8 +109,11 @@ func TestResolveRefreshIngestURL(t *testing.T) {
 	}{
 		{"https://wrapped.example.com/api/v1/reports", true, false},
 		{"https://127.0.0.1:8080/api/v1/reports", true, true},
+		{"http://127.0.0.1/api/v1/reports", false, true},
 		{"http://127.0.0.1:8080/api/v1/reports", false, true},
+		{"http://[::1]/api/v1/reports", false, true},
 		{"http://[::1]:8080/api/v1/reports", false, true},
+		{"http://[127.0.0.1]:8080/api/v1/reports", false, false},
 		{"http://::1/api/v1/reports", false, false},
 		{"http://[::1%25lo]:8080/api/v1/reports", false, false},
 		{"http://[::ffff:127.0.0.1]:8080/api/v1/reports", false, false},
