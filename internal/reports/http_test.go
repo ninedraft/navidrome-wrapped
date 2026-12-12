@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -94,6 +95,8 @@ func TestPrivateReports(t *testing.T) {
 	exportBase := "/api/v1/reports/" + ownerID + "/2026/"
 	overviewPath := "/wrapped/" + ownerID + "/2026"
 	t.Run("access", func(t *testing.T) {
+		t.Parallel()
+
 		for _, path := range []string{overviewPath, exportBase + "report.json", exportBase + "report.csv"} {
 			get(t, path, http.StatusNotFound, "pat")
 			get(t, strings.Replace(path, "/2026", "/2025", 1), http.StatusNotFound, "sam")
@@ -103,6 +106,8 @@ func TestPrivateReports(t *testing.T) {
 		}
 	})
 	t.Run("overview", func(t *testing.T) {
+		t.Parallel()
+
 		res := get(t, overviewPath, http.StatusOK, "SAM")
 		if res.Header().Get("Content-Type") != "text/html; charset=utf-8" {
 			t.Fatalf("overview content type: %s", res.Header().Get("Content-Type"))
@@ -163,6 +168,8 @@ func TestPrivateReports(t *testing.T) {
 		}
 	})
 	t.Run("JSON", func(t *testing.T) {
+		t.Parallel()
+
 		for _, tc := range []struct{ user, id, report string }{
 			{"sam", ownerID, listening},
 			{"pat", emptyID, empty},
@@ -184,6 +191,8 @@ func TestPrivateReports(t *testing.T) {
 		}
 	})
 	t.Run("CSV", func(t *testing.T) {
+		t.Parallel()
+
 		for _, tc := range []struct{ user, id, firstPlay, total string }{
 			{"sam", ownerID, strconv.FormatInt(cutoff.UnixMilli()-1, 10), "4"},
 			{"pat", emptyID, "", "0"},
@@ -226,7 +235,7 @@ func TestPrivateReports(t *testing.T) {
 					[]string{"album", "", "", "1", "Routes", "", "3"},
 				)
 			}
-			if !reflect.DeepEqual(rows, want) {
+			if !slices.EqualFunc(rows, want, slices.Equal[[]string]) {
 				t.Errorf("CSV for %s = %q, want %q", tc.user, rows, want)
 			}
 		}
