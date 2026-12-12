@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"time"
+	_ "time/tzdata" // Minimal service images may lack system zoneinfo files.
 
 	"github.com/ninedraft/navidrome-wrapped/internal/ingest"
 	"github.com/ninedraft/navidrome-wrapped/internal/migrator"
