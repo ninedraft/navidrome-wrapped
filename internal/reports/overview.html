@@ -173,12 +173,11 @@
     .month[data-peak] .bar, .month[aria-pressed="true"] .bar { background: var(--blue) }
     .month-detail { padding-block-start: .55rem; min-height: 1.9rem; color: var(--text); font-size: .88rem }
 
-    .deck-footer { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding-block-start: .8rem }
-    .position { color: var(--muted); font-size: .86rem; font-variant-numeric: tabular-nums }
+    .deck-footer { display: flex; justify-content: flex-end; padding-block-start: .8rem }
     .actions { display: flex; gap: .45rem }
     .action { font-size: .87rem; font-weight: 650 }
     [data-copy-png] { min-width: 5.5rem }
-    .copy-status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+    .position, .copy-status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
 
     @media (max-height: 48rem) {
       main { padding-block: .9rem .35rem }
@@ -195,7 +194,6 @@
       #tracks:not([inert]):has(.cover-pile .art + .art) { min-height: min(39.5rem, 100vw + 17rem, 100svh - 13rem) }
       .sections a { display: grid; align-items: center; min-height: 2.75rem; padding-inline: .3rem; font-size: .83rem }
       .action { min-height: 2.75rem }
-      .position { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
       .actions { width: 100% }
       [data-copy-png] { margin-inline-end: auto }
       .months { grid-template-columns: minmax(0, 1fr); gap: .15rem }
