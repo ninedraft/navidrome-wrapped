@@ -24,7 +24,7 @@ With Go 1.27.5 and Make installed, run these from the repository root.
 | `make build-spk` | DSM 7 packages for amd64 and arm64 in `dist/synology/`, including the local ingest plugin |
 | `make check-spk` | Builds and checks both SPKs and both plugin manifests |
 
-SPK builds also need Python 3.10+ and jq.
+SPK builds also need jq.
 
 ## CI and releases
 

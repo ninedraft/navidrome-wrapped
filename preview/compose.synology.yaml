@@ -15,15 +15,29 @@ services:
       - report-socket:/report:ro
 
   wrapped:
+    init: true
     entrypoint:
       - /bin/sh
       - -ec
-      - chgrp 101 /report && chmod 2750 /report && rm -f /report/http.sock && exec /preview/wrapped-linux
-    environment:
-      WRAPPED_AUTH_MODE: proxy
-      WRAPPED_REPORT_SOCKET: /report/http.sock
-    volumes:
-      - report-socket:/report
+      - |
+        install -d -o 10001 -g 101 -m 700 /state/private
+        chown 10001:101 /state/run
+        if [ ! -e /state/private/ingest-token ]; then
+          install -o 10001 -g 101 -m 600 /run/secrets/ingest-token /state/private/ingest-token
+        fi
+
+        control() { setpriv --reuid=10001 --regid=101 --clear-groups /package/scripts/start-stop-status "$$@"; }
+        control start || { cat /state/private/service.log; exit 1; }
+        trap 'control stop; exit' TERM
+        tail -n +1 -F /state/private/service.log &
+        wait "$$!"
+    environment: !override
+      SYNOPKG_PKGDEST: /package/target
+      SYNOPKG_PKGVAR: /state
+    volumes: !override
+      - ${PREVIEW_DIR:?Run preview/synology.sh first}/package:/package:ro
+      - wrapped-data:/state
+      - report-socket:/state/run
 
 volumes:
   report-socket:

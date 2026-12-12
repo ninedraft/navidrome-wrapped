@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 package=${1:-dist/navidrome-wrapped.ndp}
-if [ "$#" -eq 0 ]; then
+if [ "$#" -eq 0 ] && [ "${PREVIEW_SYNOLOGY:-}" != 1 ]; then
     make build-plugin
 fi
 arch=$(docker version --format '{{.Server.Arch}}')
@@ -17,11 +17,14 @@ umask 077
 mkdir "$dir"
 mkdir "$dir/package" "$dir/plugins" "$dir/music" "$dir/restricted" "$dir/tls"
 chmod 755 "$dir/music" "$dir/restricted" "$dir/plugins" "$dir/tls"
-CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -o "$dir/wrapped-linux" ./cmd/navidrome-wrapped
-
 if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
-    cp "$package" "$dir/plugins/navidrome-wrapped.ndp"
+    tar -xf "dist/synology/navidrome-wrapped-dsm7-$arch.spk" -C "$dir/package"
+    mkdir "$dir/package/target"
+    tar -xzf "$dir/package/package.tgz" -C "$dir/package/target"
+    chmod 755 "$dir/package" "$dir/package/scripts" "$dir/package/target" "$dir/package/target/bin"
+    cp "$dir/package/target/navidrome-wrapped.ndp" "$dir/plugins/"
 else
+    CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -o "$dir/wrapped-linux" ./cmd/navidrome-wrapped
     # Grant only the preview endpoint access in this copy of the package.
     unzip -p "$package" plugin.wasm > "$dir/package/plugin.wasm"
     cp LICENSE "$dir/package/"

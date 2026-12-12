@@ -70,9 +70,12 @@ See the [compatibility findings](../NAVIDROME_COMPATIBILITY.md) and
 ## Synology loopback preview
 
 Run `./preview/synology.sh` with the same prerequisites as the compatibility
-matrix. Navidrome v0.65.0 shares the service's network namespace and uploads
-over HTTP on `127.0.0.1`. The HTTPS proxy uses the group-restricted report
-socket. The run exercises on-load backfill, nightly schedule registration,
-ingest authorization and size limits, redirect refusal, report ownership,
-restart persistence, and fixture secret redaction. Its logs are written under
-`dist/synology-preview.*`.
+matrix. The preview extracts the service, plugin, and lifecycle scripts from
+the SPK for the Docker host's architecture. It starts Wrapped under a dedicated
+unprivileged identity with a fixture token. Navidrome v0.65.0 shares the service's
+network namespace and uploads over HTTP on `127.0.0.1:18080`. The HTTPS proxy
+uses the group-restricted report socket. The run checks on-load backfill,
+nightly schedule registration, ingest authorization and size limits, redirect
+refusal, report ownership, and fixture secret redaction. It restarts Wrapped
+through the packaged script and checks that the saved report and token still
+work. Its logs are written under `dist/synology-preview.*`.

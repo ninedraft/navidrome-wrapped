@@ -12,10 +12,13 @@ umask 077
 
 export COMPOSE_FILE="${COMPOSE_FILE:-preview/compose.yaml}"
 compose() { docker compose "$@"; }
+database=/state/wrapped.sqlite
 if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
-    ingest=http://127.0.0.1:8080/api/v1/reports
+    local_port=18080
+    ingest="http://127.0.0.1:$local_port/api/v1/reports"
+    database=/state/private/wrapped.sqlite
 fi
-query_reports() { compose exec -T wrapped sqlite3 -readonly /state/wrapped.sqlite "$1"; }
+query_reports() { compose exec -T wrapped sqlite3 -readonly "$database" "$1"; }
 admin() { curl -fsS -H "@$dir/admin-header" -H 'Content-Type: application/json' "$@"; }
 subsonic() {
     listener=$1
@@ -266,14 +269,14 @@ if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
         local_expect 413 "$ingest" -H @/wrapped-upload-headers --data-binary @-
     expect 404 /api/v1/reports -H "@$dir/ingest-header" --data '{}'
     for path in / /logout "/wrapped/$(listener_id listener-a)/2025" "$report_path"; do
-        local_expect 404 "http://127.0.0.1:8080$path" -H 'Remote-User: listener-a'
+        local_expect 404 "http://127.0.0.1:$local_port$path" -H 'Remote-User: listener-a'
     done
     if compose exec -T -u 65534 proxy test -x /report; then
         printf 'The report socket directory is reachable by an unrelated account.\n' >&2
         exit 1
     fi
     status=0
-    compose exec -T navidrome curl -s --connect-timeout 2 -o /dev/null "http://${PREVIEW_PROXY_IP}:8080/" || status=$?
+    compose exec -T navidrome curl -s --connect-timeout 2 -o /dev/null "http://${PREVIEW_PROXY_IP}:$local_port/" || status=$?
     test "$status" = 7
 
     before=$(snapshot_versions)
@@ -285,11 +288,13 @@ if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
     wait_for_log 'ingest_url must use HTTP or HTTPS with 127.0.0.1 or [::1]' 1
     test "$(snapshot_versions)" = "$before"
 
-    compose restart wrapped
+    compose exec -T -u 10001:101 wrapped /package/scripts/start-stop-status restart
+    compose exec -T -u 10001:101 wrapped /package/scripts/start-stop-status status
     as_user listener-a https -f --retry 5 --retry-all-errors --max-time 5 "$base$report_path" > "$dir/report-after.json"
     cmp "$dir/report-before.json" "$dir/report-after.json"
+    local_expect 204 "$ingest" -H @/wrapped-upload-headers --data-binary @- < "$dir/replay.json"
     check_redaction
-    printf 'Loopback upload, limits, HTTPS ownership, redirects, restart persistence and redaction passed.\n'
+    printf 'Packaged loopback upload, limits, HTTPS ownership, redirects, restart persistence and redaction passed.\n'
     exit 0
 fi
 
