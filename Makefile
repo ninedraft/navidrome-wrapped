@@ -38,7 +38,7 @@ build-spk: build-synology-plugin
 		trap 'rm -rf "$$build_dir"' EXIT; \
 		for arch in amd64 arm64; do \
 			CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -buildvcs=false -o "$$build_dir/navidrome-wrapped" ./cmd/navidrome-wrapped; \
-			python3 synology/pack.py "$$arch" "$(SPK_VERSION)" "$(SPK_REVISION)" "$$build_dir/navidrome-wrapped"; \
+			go run ./synology/pack.go "$$arch" "$(SPK_VERSION)" "$(SPK_REVISION)" "$$build_dir/navidrome-wrapped"; \
 		done
 
 check-spk: build-plugin build-spk
