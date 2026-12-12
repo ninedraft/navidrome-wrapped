@@ -68,6 +68,7 @@ func run() (int, error) {
 		Addr:              cmp.Or(os.Getenv("WRAPPED_ADDR"), "127.0.0.1:8080"),
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       20 * time.Second,
 	}
 	if err := server.ListenAndServe(); err != nil {
 		return 1, fmt.Errorf("serve HTTP on %s: %w", server.Addr, err)

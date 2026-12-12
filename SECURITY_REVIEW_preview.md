@@ -11,7 +11,7 @@ The service relies on the proxy to establish listener identity. Local tests pass
 | WR-1 | High if the boundary is misconfigured | High | The isolated preview enforces the proxy identity boundary. Other deployments depend on their proxy and network settings. |
 | WR-2 | Low | High | Ingest rejects generation times more than five minutes ahead of the service clock. The preview audit found no affected snapshots. |
 | WR-3 | Low | High for the affected code path | The service and WASI plugin were rebuilt with Go 1.27.5. GO-2026-7037 was absent from both rescans. |
-| WR-4 | Low if the proxy streams uploads without deadlines | High for the backend configuration | The backend bounds upload size and header read time. It relies on deployment controls to bound body read time. |
+| WR-4 | Low if the proxy streams uploads without deadlines | High | The backend enforces a 20-second deadline for reading each request, including the ingest body. |
 
 ### WR-1. Report identity depends on proxy isolation
 
@@ -54,11 +54,11 @@ Both source scans used `govulncheck v1.7.0` with `https://vuln.go.dev` at databa
 
 GO-2026-7037 and all other baseline advisories were absent from both scans. The verification covered the local rebuilds. The running preview's artifact versions were outside this check.
 
-### WR-4. Body read time depends on proxy configuration
+### WR-4. Backend request reads have a 20-second deadline
 
-The HTTP server sets `ReadHeaderTimeout`. The ingest handler caps the bytes read and reads the whole authorized body before decoding. If the deployed proxy forwards bodies as they arrive and supplies no body deadline, slow authorized uploads can hold backend connections and goroutines open. See [HTTP server configuration](cmd/navidrome-wrapped/main.go#L67) and [ingest body read](internal/ingest/http.go#L21).
+The Go HTTP server gives headers 5 seconds and the full request, including the body, 20 seconds. The ingest handler reads the full authorized body before decoding or writing to SQLite. With a disposable SQLite database, an authorized HTTP/1.1 request that supplied valid JSON but left one declared byte unsent returned HTTP 400 after 20.002 seconds. The database had zero report and listener rows afterward. [Deployment contract](spec.md#deployment)
 
-Configure a request-body deadline at the proxy or set a backend read timeout that accommodates legitimate 8 MiB uploads.
+On December 12, 2026, the rebuilt backend behind the Navidrome v0.65.0 and Nginx 1.28.3 preview returned HTTP 204 in 29 ms for a valid historical snapshot padded to exactly 8 MiB. The fixture used an older generation to preserve the saved snapshot. The proxy returned HTTP 413 at 8 MiB plus one byte, and missing or incorrect bearer credentials returned HTTP 401. Nginx buffers the entire upload before forwarding it, so client-to-proxy read time falls outside the backend budget. [Nginx request buffering](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering)
 
 ## Verified locally
 
@@ -89,4 +89,4 @@ Go `go1.27.4 darwin/arm64`, `govulncheck v1.7.0` with the Go vulnerability datab
 
 ## Preview checks still open
 
-Verify the ingest body-read deadline and confirm the Navidrome host’s resolved-host restrictions and credential redaction in host errors. The [smoke test](PREVIEW_SMOKE_TEST.md) records the preview’s listener and library assignments and request size limit.
+Confirm the Navidrome host’s resolved-host restrictions and credential redaction in host errors. The [smoke test](PREVIEW_SMOKE_TEST.md) records the preview’s listener and library assignments and request size limit.

@@ -230,6 +230,8 @@ In Navidrome's plugin settings, set `ingest_url` to the full HTTPS upload URL an
 
 Set `WRAPPED_ADDR` for the service listener (default `127.0.0.1:8080`) and `WRAPPED_DB_PATH` for the writable SQLite file. Set `WRAPPED_INGEST_TOKEN_FILE` to the path of a readable file containing the same token on a single line. The service requires a nonempty token at startup. Keep the listener reachable only by the trusted proxy.
 
+The Wrapped service allows up to 5 seconds to read request headers and 20 seconds to read the entire request, including an ingest body of up to 8 MiB. The 20-second budget applies from the start of the request at the backend. A proxy that buffers uploads needs its own client-facing time limits. [Go HTTP server timeouts](https://pkg.go.dev/net/http#Server)
+
 For `wrapped.example.com`, configure the HTTPS proxy as follows.
 
 | Route | Proxy behavior |
