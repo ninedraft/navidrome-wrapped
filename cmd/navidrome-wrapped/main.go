@@ -34,8 +34,8 @@ func run() (int, error) {
 		return statusBadConfiguration, fmt.Errorf("read WRAPPED_INGEST_TOKEN_FILE: %w", err)
 	}
 	token = bytes.TrimSpace(token)
-	if len(token) == 0 {
-		return statusBadConfiguration, errors.New("WRAPPED_INGEST_TOKEN_FILE must contain a nonempty token")
+	if len(token) == 0 || bytes.ContainsAny(token, "\r\n") {
+		return statusBadConfiguration, errors.New("WRAPPED_INGEST_TOKEN_FILE must contain a nonempty single-line token")
 	}
 
 	pool, err := storage.Open(path)
