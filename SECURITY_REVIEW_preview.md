@@ -2,7 +2,7 @@
 
 Reviewed `dcdf25b` on December 11, 2026. Scope covered the Wrapped service, its SQLite snapshot and cover storage, and the plugin targeting Navidrome v0.65.0. The review used source inspection, the existing HTTP and plugin tests with synthetic listeners and temporary databases, lint, and host and WASI dependency scans.
 
-The service relies on the proxy to establish listener identity. Local tests passed for report ownership, including shared covers, and for ingest authentication and transactional replacement. WR-1 was verified in the isolated Navidrome v0.65.0 preview on December 12, 2026.
+The service relies on the proxy to establish listener identity. Local tests passed for report ownership, including shared covers, and for ingest authentication and transactional replacement. WR-1 through WR-4 were closed for the isolated Navidrome v0.65.0 preview on December 12, 2026. WR-1 remains a gate for enabling access in any other deployment. [Deployment contract](spec.md#deployment)
 
 ## Findings
 
@@ -10,7 +10,7 @@ The service relies on the proxy to establish listener identity. Local tests pass
 | --- | --- | --- | --- |
 | WR-1 | High if the boundary is misconfigured | High | The isolated preview enforces the proxy identity boundary. Other deployments depend on their proxy and network settings. |
 | WR-2 | Low | High | Ingest rejects generation times more than five minutes ahead of the service clock. The preview audit found no affected snapshots. |
-| WR-3 | Low | High for the affected code path | The service and WASI plugin were rebuilt with Go 1.27.5. GO-2026-7037 was absent from both rescans. |
+| WR-3 | Low | High for the affected code path | The running service and installed WASI plugin use Go 1.27.5. GO-2026-7037 was absent from both rescans. |
 | WR-4 | Low if the proxy streams uploads without deadlines | High | The backend enforces a 20-second deadline for reading each request, including the ingest body. |
 
 ### WR-1. Report identity depends on proxy isolation
@@ -52,11 +52,11 @@ Both source scans used `govulncheck v1.7.0` with `https://vuln.go.dev` at databa
 | `govulncheck -show verbose ./...` | Exit 0. No findings across nine root packages on `darwin/arm64`. |
 | `GOOS=wasip1 GOARCH=wasm govulncheck -show verbose ./navidrome-plugin` | Exit 0. No findings for the WASI plugin. |
 
-GO-2026-7037 and all other baseline advisories were absent from both scans. The verification covered the local rebuilds. The running preview's artifact versions were outside this check.
+GO-2026-7037 and all other baseline advisories were absent from both scans. A repeat scan of `f77dec1` on the host and for WASI also found no vulnerabilities. The live artifact versions are recorded below.
 
 ### WR-4. Backend request reads have a 20-second deadline
 
-The Go HTTP server gives headers 5 seconds and the full request, including the body, 20 seconds. The ingest handler reads the full authorized body before decoding or writing to SQLite. With a disposable SQLite database, an authorized HTTP/1.1 request that supplied valid JSON but left one declared byte unsent returned HTTP 400 after 20.002 seconds. The database had zero report and listener rows afterward. [Deployment contract](spec.md#deployment)
+The Go HTTP server gives headers 5 seconds and the full request, including the body, 20 seconds. The ingest handler reads the full authorized body before decoding or writing to SQLite. With a disposable SQLite database, an authorized HTTP/1.1 request that supplied valid JSON but left one declared byte unsent returned HTTP 400 after 20.002 seconds. The database had zero report and listener rows afterward. [Server configuration](cmd/navidrome-wrapped/main.go#L67) · [Deployment contract](spec.md#deployment)
 
 On December 12, 2026, the rebuilt backend behind the Navidrome v0.65.0 and Nginx 1.28.3 preview returned HTTP 204 in 29 ms for a valid historical snapshot padded to exactly 8 MiB. The fixture used an older generation to preserve the saved snapshot. The proxy returned HTTP 413 at 8 MiB plus one byte, and missing or incorrect bearer credentials returned HTTP 401. Nginx buffers the entire upload before forwarding it, so client-to-proxy read time falls outside the backend budget. [Nginx request buffering](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering)
 
@@ -84,9 +84,21 @@ Go `go1.27.4 darwin/arm64`, `govulncheck v1.7.0` with the Go vulnerability datab
 | `GOOS=wasip1 GOARCH=wasm govulncheck ./navidrome-plugin` | Exit 0. No symbol-level alerts and six package-level alerts. |
 
 - **GO-2026-7038** applies when legacy JSON error semantics are enabled. Wrapped’s ingest uses default v2 error semantics and adds `RejectUnknownMembers`. The local production paths reviewed contain no legacy JSON decode option. The scanner also showed encoding paths, outside the advisory’s decoding condition. [Go advisory](https://vuln.go.dev/ID/GO-2026-7038.json)
-- **GO-2026-7052** requires trailers forwarded from an untrusted backend by a reverse proxy. Wrapped’s service uses an HTTP mux and serves its own responses. Applicability to the external preview proxy remains unverified. [Go advisory](https://vuln.go.dev/ID/GO-2026-7052.json)
+- **GO-2026-7052** affects Go reverse proxies that forward trailers from an untrusted backend. The live report and ingest proxy runs Nginx 1.28.3 and forwards to Wrapped over loopback. Wrapped uses an HTTP mux and serves its own responses. The advisory does not apply to this proxy path. [Go advisory](https://pkg.go.dev/vuln/GO-2026-7052)
 - The other host package-level alerts were GO-2026-7051, GO-2026-7049, and GO-2026-7039. The scanner did not identify affected calls for those advisories. GO-2026-7037 is covered in WR-3. [Go vulnerability management](https://go.dev/doc/security/vuln/)
 
-## Preview checks still open
+## Live plugin and service verification
 
-Confirm the Navidrome host’s resolved-host restrictions and credential redaction in host errors. The [smoke test](PREVIEW_SMOKE_TEST.md) records the preview’s listener and library assignments and request size limit.
+The OrbStack preview ran Navidrome v0.65.0 (`b2debbb3`) and Nginx 1.28.3. Nginx published HTTPS on host loopback only. Wrapped shared the Nginx network namespace and bound to `127.0.0.1:8080`. The two-listener report access tests and ingest limits above apply to this deployment. [Preview smoke test](PREVIEW_SMOKE_TEST.md)
+
+The installed plugin initially used Go 1.27.4. It was replaced with the WASI module built from `f77dec1` by `make build-plugin`, with the preview's host allowlist applied to the package manifest. The WebAssembly producer metadata reported Go 1.27.5. Navidrome's admin API reported the installed archive SHA-256 as `c2f2759c0f6380feaa09640874091ef1bf89614db2d4018a919706b7cd41790f`.
+
+The running Linux service executable matched the local preview binary at SHA-256 `7634c1f9c12f9b95a31f52e05b46c0ede9472ac2def3748f49b425a07a1a864c`. Its build metadata reported Go 1.27.5 and revision `14561d8` with local changes. WR-4 records the live acceptance checks for that deployment.
+
+| Check | Observed result |
+| --- | --- |
+| Listener and library grants | The live admin API listed only Listener B and library 1. The manifest grants library metadata access with filesystem access disabled. The on-load refresh uploaded through the proxy and the nightly schedule registered after the original settings were restored. |
+| Destination grant | From Navidrome, `wrapped-preview.test` resolved to the proxy's private IPv4 address `172.30.65.4` and an IPv6 address. With only the hostname in the manifest, the on-load upload failed at transport and Nginx recorded no POST. Adding the explicit IPv4 grant let the POST reach ingest, where the disposable bearer returned HTTP 401. The restored preview settings then returned HTTP 204. No IPv6 address was granted. |
+| Credential redaction | The sampled Navidrome logs contained the generic transport and HTTP 401 messages and neither bearer value. Nginx logged the HTTP 401 and 204 requests without either bearer value. The Wrapped service emitted no log lines during the check. The disposable bearer was replaced with the original fixture configuration. |
+
+[Navidrome v0.65.0 plugin HTTP and library permissions](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#host-services) · [Ingest authentication](internal/ingest/http.go#L18)
