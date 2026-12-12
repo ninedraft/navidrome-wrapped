@@ -19,7 +19,7 @@ const (
 	maxUploadBytes     = 8 << 20
 	maxCoverBytes      = 1 << 20
 	coverFieldOverhead = len(`,"cover_base64":""`)
-	// CallRaw exposes the MIME type and bytes, so identify Navidrome v0.65.0's stock placeholder by its digest.
+	// Navidrome v0.65.0 returns the stock placeholder unchanged when a size is requested.
 	placeholderDigest = "273a4dbd61dfbb0a12d5d8ffe780eb7a3d4d000bc9771c5411cc70ae4dfa8a1f"
 )
 
@@ -54,7 +54,7 @@ func uploadSnapshot(send func(host.HTTPRequest) (*host.HTTPResponse, error), get
 			if remaining < coverFieldOverhead+base64.StdEncoding.EncodedLen(1) {
 				break
 			}
-			query := url.Values{"id": {prefix + entries[i].id}, "u": {username}}
+			query := url.Values{"id": {prefix + entries[i].id}, "size": {"512"}, "u": {username}}
 			contentType, raw, err := getCover("getCoverArt?" + query.Encode())
 			if err != nil || len(raw) == 0 || len(raw) >= maxCoverBytes || !strings.HasPrefix(contentType, "image/") {
 				continue

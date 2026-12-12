@@ -137,7 +137,7 @@ func TestUploadSnapshotCoverBudget(t *testing.T) {
 		err := wrapped.UploadSnapshot(send(&body), func(uri string) (string, []byte, error) {
 			calls++
 			u, err := url.Parse(uri)
-			if err != nil || u.Path != "getCoverArt" || u.Query().Get("u") != user {
+			if err != nil || u.Path != "getCoverArt" || u.Query().Get("u") != user || u.Query().Get("size") != "512" {
 				t.Fatalf("unexpected cover request %q", uri)
 			}
 			switch u.Query().Get("id") {

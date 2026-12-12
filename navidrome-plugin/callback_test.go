@@ -80,13 +80,13 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	if err := jpeg.Encode(&albumCover, image.NewGray(image.Rect(0, 0, 1, 1)), nil); err != nil {
 		t.Fatal(err)
 	}
-	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=mf-track&u=alice").
+	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=mf-track&size=512&u=alice").
 		Return("image/png", cover.Bytes(), nil).Once()
-	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=al-album&u=alice").
+	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=al-album&size=512&u=alice").
 		Return("image/jpeg", albumCover.Bytes(), nil).Once()
-	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=mf-track&u=bob").
+	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=mf-track&size=512&u=bob").
 		Return("", nil, nil).Once()
-	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=al-album&u=bob").
+	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=al-album&size=512&u=bob").
 		Return("image/png", []byte("invalid cover"), nil).Once()
 	for _, user := range users {
 		host.ScrobbleRetrieverMock.On("GetScrobbles", user.UserName, bounds).Return(plays, nil, nil).Once()
