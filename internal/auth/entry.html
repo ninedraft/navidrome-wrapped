@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Navidrome Wrapped</title>
+  <style>
+    :root { color-scheme: dark }
+    *, *::before, *::after { box-sizing: border-box }
+    body { margin: 0; background: #17191d; color: #f4f6fb; font: 1rem/1.5 system-ui, sans-serif }
+    main { width: min(100% - 2rem, 26rem); margin: clamp(2rem, 12vh, 7rem) auto; padding: 1.5rem;
+      background: #23262c; border: 1px solid #3a404b; border-top: 4px solid #347af0; border-radius: .85rem }
+    h1 { margin: 0 0 1.25rem; line-height: 1.1; letter-spacing: -.035em }
+    form, label { display: grid; gap: .45rem }
+    form { gap: 1rem }
+    input, button { padding: .55rem .75rem; border: 1px solid #66768e; border-radius: .35rem; font: inherit }
+    input { width: 100%; background: #17191d; color: inherit }
+    button { justify-self: start; background: #2469dd; color: #fff; cursor: pointer }
+    :focus-visible { outline: 2px solid #a9d0ff; outline-offset: 3px }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Navidrome Wrapped</h1>
+    {{if .SignIn}}
+    {{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
+    <form method="post" action="/">
+      <input type="hidden" name="next" value="{{.Next}}">
+      <label>Navidrome username <input name="username" autocomplete="username" required></label>
+      <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+    </form>
+    {{else}}
+    <p>{{.Message}}</p>
+    {{if .SignOut}}<form method="post" action="/logout"><button type="submit">Sign out</button></form>{{end}}
+    {{end}}
+  </main>
+</body>
+</html>

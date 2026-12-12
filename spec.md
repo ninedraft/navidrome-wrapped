@@ -25,15 +25,19 @@ After the preview, move refreshes to Navidrome's SQLite-backed task queue. Enque
 
 On first sight of an opted-in listener, map their Navidrome username to a random Wrapped UUIDv4. Reuse it across refreshes. Report URLs and exports use only the Wrapped UUID. In v1, update the mapping manually before a rename or username reuse.
 
-The external proxy authenticates listener requests and overwrites `Remote-User` with the Navidrome username. Serve pages, exports, and covers only through that trusted proxy. Check that the authenticated username maps to the requested UUID.
+Select one authentication mode per deployment. In the default Navidrome mode, Wrapped verifies the listener's username and password with an HTTPS form POST to Navidrome's `/rest/getUser`. It sends a fresh Subsonic token and salt in the request body, verifies TLS, rejects redirects, and allows up to five seconds for the request. An explicit successful response supplies the username. The sign-in page distinguishes invalid credentials from a Navidrome outage. [Navidrome Subsonic API](https://www.navidrome.org/docs/developers/subsonic-api/)
+
+After sign-in, Wrapped sets a host-only `Secure`, `HttpOnly`, `SameSite=Lax` cookie scoped to `/`. The cookie contains a base64url-encoded 32-byte random token. Wrapped stores only the token's SHA-256 digest, the username, and a one-hour expiry in memory. Lookups enforce expiry and a background sweep removes expired sessions every minute. `POST /logout` revokes the session, clears the cookie, and returns to `/`. Both form submissions have same-origin protection. Service restarts sign out all Wrapped sessions. [OWASP session token storage](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html#server-side-session-token-storage)
+
+In proxy mode, the trusted proxy manages sign-in and sign-out. Wrapped requires exactly one nonempty `Remote-User` header from that proxy. In Navidrome mode, Wrapped ignores the header. Both modes use the authenticated username to check that it maps to the requested UUID.
 
 If a supported Navidrome API exposes the stable account ID, the plugin can send it with the current username. On rename, the service updates the mapping and preserves the Wrapped UUID, report URLs, and snapshots. With username-based proxy auth, update the mapping before granting report access to a reused username. In v0.65.0, the plugin Users API identifies users by username. [Navidrome Users API](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/host/users.go)
 
 ### Report access and deletion
 
-In the first preview, the admin browses SQLite directly. Find the Wrapped UUID by username in `listeners` and its available years in `reports`, then share the direct report links. Removing the plugin assignment stops future refreshes and retains existing snapshots.
+Open `/` to sign in and view the newest saved report. The gallery's year selector lists the signed-in listener's saved years. A listener without a report sees **No report available yet**. In Navidrome mode, a signed-out report bookmark returns to that report after sign-in. Unauthenticated exports and covers return `401`, and reports, exports, and covers requested by another listener return `404`. Removing the plugin assignment stops future refreshes and retains existing snapshots.
 
-When the service handles listener authentication, add a `/wrapped` index of the signed-in listener's report years and let listeners delete their own snapshots.
+Future work will allow listeners to delete their saved snapshots.
 
 ## Snapshot
 
@@ -252,7 +256,10 @@ Use the raw SHA-256 digest of the re-encoded bytes as `blobs.id` and derive `mim
 
 In Navidrome's plugin settings, set `ingest_url` to the full HTTPS upload URL and `ingest_token` to the shared bearer token. Set `report_timezone` to an IANA timezone name, with `UTC` as the default. Set `report_year` only for an on-load backfill. The default package permits public HTTPS endpoints. For a private deployment, set `permissions.http.requiredHosts` in `navidrome-plugin/manifest.json` before building. List the URL hostname and the private IP or CIDR it resolves to, for example `["wrapped.example.com", "192.168.1.10"]`. [Navidrome plugin HTTP permissions](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#http)
 
-Set `WRAPPED_ADDR` for the service listener (default `127.0.0.1:8080`) and `WRAPPED_DB_PATH` for the writable SQLite file. Set `WRAPPED_INGEST_TOKEN_FILE` to the path of a readable file containing the same token on a single line. The service trims surrounding whitespace, including a final LF or CRLF, and rejects an empty token or an embedded CR or LF before opening SQLite. Keep the listener reachable only by the trusted proxy.
+Set `WRAPPED_ADDR` for the service listener (default `127.0.0.1:8080`) and `WRAPPED_DB_PATH` for the writable SQLite file. Set `WRAPPED_INGEST_TOKEN_FILE` to the path of a readable file containing the same token on a single line. The service trims surrounding whitespace, including a final LF or CRLF, and rejects an empty token or an embedded CR or LF before opening SQLite. Keep the listener reachable only by the trusted HTTPS proxy.
+
+- Set `WRAPPED_AUTH_MODE=navidrome` or leave it unset for Wrapped sign-in. Set `WRAPPED_NAVIDROME_URL` to Navidrome's HTTPS base URL, including its base path if configured. The Wrapped host must trust the upstream TLS certificate. Ensure Navidrome verifies credentials on this endpoint when using externalized authentication. Keep request bodies, authentication headers, and cookies out of proxy logs.
+- Set `WRAPPED_AUTH_MODE=proxy` to use an authenticating proxy. Existing proxy deployments must set this on upgrade and can reuse their existing SQLite file. Configure the proxy to overwrite the identity header with the authenticated Navidrome username.
 
 The WASM plugin and service binary embed Go's IANA timezone database as a fallback when system zoneinfo files are unavailable. [Go embedded timezone database](https://pkg.go.dev/time/tzdata)
 
@@ -260,10 +267,12 @@ The Wrapped service allows up to 5 seconds to read request headers and 20 second
 
 For `wrapped.example.com`, configure the HTTPS proxy as follows.
 
-| Route | Proxy behavior |
-| --- | --- |
-| `GET /wrapped/{listenerUUID}/{year}` and report exports and covers, including `GET /api/v1/reports/{listenerUUID}/{year}/report.zip` | Require external authentication. Overwrite `Remote-User` with the authenticated Navidrome username. Preserve the service's `Cache-Control: private, no-store` header. |
-| `POST /api/v1/reports` | Forward `Authorization` to the service for bearer-token validation. Allow up to 8 MiB and strip `Remote-User`. |
+| Route | Navidrome mode | Proxy mode |
+| --- | --- | --- |
+| `/`, `/logout`, report pages, exports, and covers | Strip `Remote-User`. Forward the public `Host`, including a nondefault port, and rate-limit `POST /` by client IP. | Require proxy authentication for reads. Overwrite `Remote-User` with the authenticated Navidrome username. |
+| `POST /api/v1/reports` | Forward `Authorization` for bearer-token validation. Allow up to 8 MiB and strip `Remote-User`. | Use the same ingest route rules. |
+
+Preserve `Cache-Control: private, no-store` in both modes. See the [preview Nginx configuration](preview/nginx.conf) for working examples of stripping or overwriting `Remote-User` and throttling the login form.
 
 ## Dependencies
 

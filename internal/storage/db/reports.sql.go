@@ -157,3 +157,39 @@ func (q *Queries) ListReportRankings(ctx context.Context, arg ListReportRankings
 	}
 	return items, nil
 }
+
+const listReportYears = `-- name: ListReportYears :many
+SELECT reports.listener_uuid, reports.year
+FROM reports
+JOIN listeners USING (listener_uuid)
+WHERE listeners.navidrome_username = ?
+ORDER BY reports.year DESC
+`
+
+type ListReportYearsRow struct {
+	ListenerUUID string
+	Year         int64
+}
+
+func (q *Queries) ListReportYears(ctx context.Context, navidromeUsername string) ([]ListReportYearsRow, error) {
+	rows, err := q.query(ctx, q.listReportYearsStmt, listReportYears, navidromeUsername)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReportYearsRow
+	for rows.Next() {
+		var i ListReportYearsRow
+		if err := rows.Scan(&i.ListenerUUID, &i.Year); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

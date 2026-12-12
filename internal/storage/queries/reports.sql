@@ -1,3 +1,10 @@
+-- name: ListReportYears :many
+SELECT reports.listener_uuid, reports.year
+FROM reports
+JOIN listeners USING (listener_uuid)
+WHERE listeners.navidrome_username = ?
+ORDER BY reports.year DESC;
+
 -- name: GetReport :one
 SELECT reports.*
 FROM reports

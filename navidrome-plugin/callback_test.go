@@ -18,6 +18,7 @@ import (
 	"github.com/navidrome/navidrome/plugins/pdk/go/pdk"
 	"github.com/navidrome/navidrome/plugins/pdk/go/scheduler"
 	"github.com/navidrome/navidrome/plugins/pdk/go/types"
+	"github.com/ninedraft/navidrome-wrapped/internal/auth"
 	"github.com/ninedraft/navidrome-wrapped/internal/ingest"
 	"github.com/ninedraft/navidrome-wrapped/internal/reports"
 	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
@@ -32,7 +33,11 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	queries := db.New(pool)
 	mux := http.NewServeMux()
 	ingest.Register(mux, pool, []byte("test-token"), time.Now)
-	reports.Register(mux, pool, queries)
+	identity, err := auth.New("proxy", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reports.Register(mux, pool, queries, identity)
 
 	// The native PDK stubs share these mocks across callbacks.
 	mocks := []*mock.Mock{&pdk.PDKMock.Mock, &host.SchedulerMock.Mock, &host.UsersMock.Mock,

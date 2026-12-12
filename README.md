@@ -28,7 +28,11 @@ The snapshot writes service archives and checksums to `dist/goreleaser/` and the
 
 ## Local preview
 
-Run the [isolated Navidrome v0.65.0 preview](preview/README.md) to generate fixture reports and verify proxy access and ingest limits.
+Run the [isolated Navidrome v0.65.0 preview](preview/README.md) to generate fixture reports and verify both sign-in modes and ingest limits.
+
+## Sign in
+
+Open `/` to sign in with Navidrome and view your latest report. Set `WRAPPED_NAVIDROME_URL` to Navidrome's HTTPS base URL. For an existing authenticating proxy, set `WRAPPED_AUTH_MODE=proxy` on upgrade and keep the same SQLite file. See the [deployment settings](spec.md#deployment) for proxy headers and rate limits.
 
 ## Generate database code
 

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ninedraft/navidrome-wrapped/internal/auth"
 	"github.com/ninedraft/navidrome-wrapped/internal/ingest"
 	"github.com/ninedraft/navidrome-wrapped/internal/reports"
 	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
@@ -41,7 +42,11 @@ func TestPrivateReports(t *testing.T) {
 	mux := http.NewServeMux()
 	cutoff := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
 	ingest.Register(mux, pool, []byte("test-token"), func() time.Time { return cutoff })
-	reports.Register(mux, pool, queries)
+	identity, err := auth.New("proxy", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reports.Register(mux, pool, queries, identity)
 
 	listening := fmt.Sprintf(`{
 		"timezone":"UTC","first_play":%q,"total_plays":4,"unique_tracks":3,"unresolved_plays":1,
@@ -56,9 +61,9 @@ func TestPrivateReports(t *testing.T) {
 		"monthly_plays":[0,0,0,0,0,0,0,0,0,0,0,0],
 		"top_tracks":[],"top_artists":[],"top_albums":[]
 	}`
-	upload := func(username, report string) string {
+	uploadYear := func(username, report string, year int) string {
 		t.Helper()
-		body := fmt.Sprintf(`{"navidrome_username":%q,"schema_version":1,"year":2026,"generated_at":"2026-12-01T02:00:00+02:00","report":%s}`, username, report)
+		body := fmt.Sprintf(`{"navidrome_username":%q,"schema_version":1,"year":%d,"generated_at":"2026-12-01T02:00:00+02:00","report":%s}`, username, year, report)
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/reports", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer test-token")
 		req.Header.Set("Content-Type", "application/json")
@@ -73,11 +78,16 @@ func TestPrivateReports(t *testing.T) {
 		}
 		return id
 	}
+	upload := func(username, report string) string {
+		t.Helper()
+		return uploadYear(username, report, 2026)
+	}
 	// A lossy 2×2 WebP used for both track and album covers.
 	const encoded = "UklGRjgAAABXRUJQVlA4ICwAAACwAQCdASoCAAIAAgA0JaACdLoABDAAAP7wm0P/EOdu/gVsU/8Buvi2XwAAAA=="
 	withCovers := strings.Replace(listening, `"plays":2}`, `"plays":2,"cover_base64":"`+encoded+`"}`, 1)
 	withCovers = strings.ReplaceAll(withCovers, `"artist_name":"","plays":3}`, `"artist_name":"","plays":3,"cover_base64":"`+encoded+`"}`)
 	ownerID := upload("sam", withCovers)
+	uploadYear("sam", empty, 2024)
 	emptyID := upload("pat", empty)
 	sharedID := upload("quinn", withCovers)
 	tieID := upload("tie", `{
@@ -113,6 +123,22 @@ func TestPrivateReports(t *testing.T) {
 			get(t, strings.Replace(path, ownerID, "invalid-uuid", 1), http.StatusNotFound, "sam")
 			get(t, path, http.StatusUnauthorized)
 			get(t, path, http.StatusUnauthorized, "sam", "pat")
+			get(t, path, http.StatusUnauthorized, "sam, pat")
+		}
+	})
+	t.Run("entry", func(t *testing.T) {
+		t.Parallel()
+
+		get(t, "/", http.StatusUnauthorized, "  ")
+		if got := get(t, "/", http.StatusFound, "SAM").Header().Get("Location"); got != overviewPath {
+			t.Errorf("latest report redirect = %q", got)
+		}
+		if got := get(t, "/?year=2024", http.StatusFound, "sam").Header().Get("Location"); got != "/wrapped/"+ownerID+"/2024" {
+			t.Errorf("previous report redirect = %q", got)
+		}
+		get(t, "/?year=2024", http.StatusNotFound, "pat")
+		if got := get(t, "/", http.StatusOK, "no-report").Body.String(); !strings.Contains(got, "No report available yet") || strings.Contains(got, "Sign out") {
+			t.Error("proxy mode should show the empty state")
 		}
 	})
 	t.Run("overview", func(t *testing.T) {
@@ -125,6 +151,8 @@ func TestPrivateReports(t *testing.T) {
 		html := res.Body.String()
 		for _, text := range []string{
 			"Navidrome Wrapped 2026",
+			`<option value="2026" selected>2026</option>`,
+			`<option value="2024">2024</option>`,
 			`<dt>Total recorded plays</dt><dd class="total">4</dd>`,
 			`<dt>Unresolved plays</dt><dd>1</dd>`,
 			`id="artists-title">Top artists</h2>`,

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ninedraft/navidrome-wrapped/internal/auth"
 	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
 )
 
@@ -40,8 +41,9 @@ type ranking struct {
 }
 
 type source struct {
-	pool    *sql.DB
-	queries *db.Queries
+	pool     *sql.DB
+	queries  *db.Queries
+	identity *auth.Auth
 }
 
 func (s source) load(ctx context.Context, key db.GetReportParams) (snapshot, error) {

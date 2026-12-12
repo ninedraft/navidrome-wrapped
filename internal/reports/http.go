@@ -10,33 +10,78 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"uuid"
 
+	"github.com/ninedraft/navidrome-wrapped/internal/auth"
 	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
 )
 
-// Register adds the report routes for requests authenticated by the trusted proxy.
-func Register(mux *http.ServeMux, pool *sql.DB, queries *db.Queries) {
-	s := source{pool: pool, queries: queries}
-	mux.HandleFunc("GET /wrapped/{listenerUUID}/{year}", s.serve("text/html; charset=utf-8", "", func(w io.Writer, data snapshot) error {
-		return overview.Execute(w, data)
-	}))
-	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/report.json", s.serve("application/json", "report.json", func(w io.Writer, data snapshot) error {
+// Register adds the listener's entry page and private report routes.
+func Register(mux *http.ServeMux, pool *sql.DB, queries *db.Queries, identity *auth.Auth) {
+	s := source{pool: pool, queries: queries, identity: identity}
+	mux.HandleFunc("GET /{$}", s.home)
+	mux.HandleFunc("GET /wrapped/{listenerUUID}/{year}", s.withReportKey(true, s.servePage))
+	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/report.json", s.withReportKey(false, s.serve("application/json", "report.json", func(w io.Writer, data snapshot) error {
 		return json.MarshalWrite(w, data)
-	}))
-	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/report.csv", s.serve("text/csv; charset=utf-8", "report.csv", writeCSV))
-	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/report.zip", s.serve("application/zip", "report.zip", writeCSVZip))
-	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/covers/{digest}", withReportKey(s.serveCover))
+	})))
+	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/report.csv", s.withReportKey(false, s.serve("text/csv; charset=utf-8", "report.csv", writeCSV)))
+	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/report.zip", s.withReportKey(false, s.serve("application/zip", "report.zip", writeCSVZip)))
+	mux.HandleFunc("GET /api/v1/reports/{listenerUUID}/{year}/covers/{digest}", s.withReportKey(false, s.serveCover))
 }
 
-func withReportKey(serve func(http.ResponseWriter, *http.Request, db.GetReportParams)) http.HandlerFunc {
+func privateHeaders(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+}
+
+func (s source) home(w http.ResponseWriter, r *http.Request) {
+	privateHeaders(w)
+	username := s.identity.Username(r)
+	if username == "" {
+		if s.identity.UsesSessions() {
+			auth.SignIn(w, r)
+		} else {
+			http.Error(w, "authentication required", http.StatusUnauthorized)
+		}
+		return
+	}
+	years, err := s.queries.ListReportYears(r.Context(), username)
+	if err != nil {
+		slog.ErrorContext(r.Context(), "list report years", "error", err)
+		http.Error(w, "could not load report years", http.StatusInternalServerError)
+		return
+	}
+	if len(years) == 0 {
+		s.identity.NoReport(w)
+		return
+	}
+	report := years[0]
+	if requested := r.URL.Query().Get("year"); requested != "" {
+		index := slices.IndexFunc(years, func(row db.ListReportYearsRow) bool {
+			return strconv.FormatInt(row.Year, 10) == requested
+		})
+		if index == -1 {
+			http.NotFound(w, r)
+			return
+		}
+		report = years[index]
+	}
+	http.Redirect(w, r, "/wrapped/"+report.ListenerUUID+"/"+strconv.FormatInt(report.Year, 10), http.StatusFound)
+}
+
+func (s source) withReportKey(page bool, serve func(http.ResponseWriter, *http.Request, db.GetReportParams)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "private, no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		users := r.Header.Values("Remote-User")
-		if len(users) != 1 || strings.TrimSpace(users[0]) == "" {
+		privateHeaders(w)
+		username := s.identity.Username(r)
+		if username == "" {
+			if page && s.identity.UsesSessions() {
+				http.Redirect(w, r, "/?next="+url.QueryEscape(r.URL.Path), http.StatusFound)
+				return
+			}
 			http.Error(w, "authentication required", http.StatusUnauthorized)
 			return
 		}
@@ -52,8 +97,22 @@ func withReportKey(serve func(http.ResponseWriter, *http.Request, db.GetReportPa
 			return
 		}
 
-		serve(w, r, db.GetReportParams{ListenerUUID: rawUUID, Year: year, NavidromeUsername: users[0]})
+		serve(w, r, db.GetReportParams{ListenerUUID: rawUUID, Year: year, NavidromeUsername: username})
 	}
+}
+
+func (s source) servePage(w http.ResponseWriter, r *http.Request, key db.GetReportParams) {
+	s.serve("text/html; charset=utf-8", "", func(w io.Writer, data snapshot) error {
+		years, err := s.queries.ListReportYears(r.Context(), key.NavidromeUsername)
+		if err != nil {
+			return err
+		}
+		return overview.Execute(w, struct {
+			snapshot
+			Years   []db.ListReportYearsRow
+			SignOut bool
+		}{data, years, s.identity.UsesSessions()})
+	})(w, r, key)
 }
 
 func (s source) serveCover(w http.ResponseWriter, r *http.Request, key db.GetReportParams) {
@@ -90,8 +149,8 @@ func (s source) serveCover(w http.ResponseWriter, r *http.Request, key db.GetRep
 	}
 }
 
-func (s source) serve(contentType, filename string, render func(io.Writer, snapshot) error) http.HandlerFunc {
-	return withReportKey(func(w http.ResponseWriter, r *http.Request, key db.GetReportParams) {
+func (s source) serve(contentType, filename string, render func(io.Writer, snapshot) error) func(http.ResponseWriter, *http.Request, db.GetReportParams) {
+	return func(w http.ResponseWriter, r *http.Request, key db.GetReportParams) {
 		ctx := r.Context()
 		data, err := s.load(ctx, key)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -117,5 +176,5 @@ func (s source) serve(contentType, filename string, render func(io.Writer, snaps
 		if _, err := body.WriteTo(w); err != nil {
 			slog.ErrorContext(ctx, "write report response", "error", err)
 		}
-	})
+	}
 }

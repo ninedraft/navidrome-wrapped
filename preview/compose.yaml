@@ -14,21 +14,23 @@ services:
       - "127.0.0.1:${PREVIEW_NAVIDROME_PORT:-14533}:4533"
     volumes:
       - nav-data:/data
-      - ../dist/preview-repro/music:/music:ro
-      - ../dist/preview-repro/plugins:/plugins
-      - ../dist/preview-repro/ca.crt:/preview-ca.crt:ro
+      - ${PREVIEW_DIR:-../dist/preview-repro}/music:/music:ro
+      - ${PREVIEW_DIR:-../dist/preview-repro}/plugins:/plugins
+      - ${PREVIEW_DIR:-../dist/preview-repro}/ca.crt:/preview-ca.crt:ro
 
   proxy:
     image: nginx:1.28.3-alpine
+    depends_on:
+      - navidrome
     ports:
       - "127.0.0.1:${PREVIEW_HTTPS_PORT:-18443}:18443"
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      - ../dist/preview-repro/tls:/preview/tls:ro
-      - ../dist/preview-repro/listeners.htpasswd:/preview/listeners.htpasswd:ro
+      - ${PREVIEW_DIR:-../dist/preview-repro}/tls:/preview/tls:ro
+      - ${PREVIEW_DIR:-../dist/preview-repro}/listeners.htpasswd:/preview/listeners.htpasswd:ro
     networks:
       default:
-        ipv4_address: 172.30.66.4
+        ipv4_address: ${PREVIEW_PROXY_IP:-172.30.66.4}
         aliases:
           - wrapped-preview.test
 
@@ -40,21 +42,25 @@ services:
       WRAPPED_ADDR: 127.0.0.1:8080
       WRAPPED_DB_PATH: /state/wrapped.sqlite
       WRAPPED_INGEST_TOKEN_FILE: /run/secrets/ingest-token
+      WRAPPED_AUTH_MODE: ${WRAPPED_AUTH_MODE:-navidrome}
+      WRAPPED_NAVIDROME_URL: https://wrapped-preview.test:18445
+      SSL_CERT_FILE: /preview-ca.crt
     secrets:
       - ingest-token
     volumes:
-      - ../dist/preview-repro/wrapped-linux:/preview/wrapped-linux:ro
-      - ../dist/preview-repro/state:/state
+      - ${PREVIEW_DIR:-../dist/preview-repro}/wrapped-linux:/preview/wrapped-linux:ro
+      - ${PREVIEW_DIR:-../dist/preview-repro}/state:/state
+      - ${PREVIEW_DIR:-../dist/preview-repro}/ca.crt:/preview-ca.crt:ro
 
 networks:
   default:
     ipam:
       config:
-        - subnet: 172.30.66.0/29
+        - subnet: ${PREVIEW_SUBNET:-172.30.66.0/29}
 
 secrets:
   ingest-token:
-    file: ../dist/preview-repro/ingest-token
+    file: ${PREVIEW_DIR:-../dist/preview-repro}/ingest-token
 
 volumes:
   nav-data:

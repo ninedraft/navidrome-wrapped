@@ -63,6 +63,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listReportRankingsStmt, err = db.PrepareContext(ctx, listReportRankings); err != nil {
 		return nil, fmt.Errorf("error preparing query ListReportRankings: %w", err)
 	}
+	if q.listReportYearsStmt, err = db.PrepareContext(ctx, listReportYears); err != nil {
+		return nil, fmt.Errorf("error preparing query ListReportYears: %w", err)
+	}
 	if q.upsertReportStmt, err = db.PrepareContext(ctx, upsertReport); err != nil {
 		return nil, fmt.Errorf("error preparing query UpsertReport: %w", err)
 	}
@@ -136,6 +139,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listReportRankingsStmt: %w", cerr)
 		}
 	}
+	if q.listReportYearsStmt != nil {
+		if cerr := q.listReportYearsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listReportYearsStmt: %w", cerr)
+		}
+	}
 	if q.upsertReportStmt != nil {
 		if cerr := q.upsertReportStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing upsertReportStmt: %w", cerr)
@@ -193,6 +201,7 @@ type Queries struct {
 	insertReportRankingStmt     *sql.Stmt
 	listReportMonthsStmt        *sql.Stmt
 	listReportRankingsStmt      *sql.Stmt
+	listReportYearsStmt         *sql.Stmt
 	upsertReportStmt            *sql.Stmt
 }
 
@@ -213,6 +222,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		insertReportRankingStmt:     q.insertReportRankingStmt,
 		listReportMonthsStmt:        q.listReportMonthsStmt,
 		listReportRankingsStmt:      q.listReportRankingsStmt,
+		listReportYearsStmt:         q.listReportYearsStmt,
 		upsertReportStmt:            q.upsertReportStmt,
 	}
 }

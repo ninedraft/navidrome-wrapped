@@ -34,6 +34,11 @@
     .mark::after { content: ""; width: .3rem; aspect-ratio: 1; border-radius: 50%; background: currentColor }
     .downloads { display: flex; gap: .85rem; font-size: .82rem; font-weight: 620 }
     .downloads a { text-decoration-color: #fffa; text-underline-offset: .23em }
+    .report-controls, .report-controls form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem }
+    .report-controls { gap: .75rem; padding-block: .4rem; font-size: .85rem }
+    .report-controls select, .report-controls button {
+      padding: .3rem .55rem; background: #193763; border: 1px solid #fff8; border-radius: .35rem; color: inherit; font: inherit
+    }
 
     main { width: min(100% - 1.5rem, clamp(22rem, 59svh, 33rem)); padding-block: 1.25rem .75rem }
     .sections { display: flex; flex-wrap: wrap; gap: .2rem; margin-block-end: 1rem }
@@ -208,6 +213,16 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand"><span class="mark" aria-hidden="true"></span> Navidrome <small>Wrapped {{.Year}}</small></div>
+      <div class="report-controls">
+        <form method="get" action="/">
+          <label for="report-year">Year</label>
+          <select id="report-year" name="year">
+            {{range .Years}}<option value="{{.Year}}"{{if eq .Year $.Year}} selected{{end}}>{{.Year}}</option>{{end}}
+          </select>
+          <button type="submit">Open</button>
+        </form>
+        {{if .SignOut}}<form method="post" action="/logout"><button type="submit">Sign out</button></form>{{end}}
+      </div>
       <nav class="downloads" aria-label="Report downloads">
         <a href="{{$base}}report.json" aria-label="Download JSON">JSON</a>
         <a href="{{$base}}report.zip" aria-label="Download CSV archive">CSV ZIP</a>
