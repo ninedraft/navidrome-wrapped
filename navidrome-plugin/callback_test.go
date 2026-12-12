@@ -7,10 +7,8 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -19,28 +17,16 @@ import (
 	"github.com/navidrome/navidrome/plugins/pdk/go/scheduler"
 	"github.com/navidrome/navidrome/plugins/pdk/go/types"
 	"github.com/ninedraft/navidrome-wrapped/internal/ingest"
-	"github.com/ninedraft/navidrome-wrapped/internal/migrator"
 	"github.com/ninedraft/navidrome-wrapped/internal/reports"
-	"github.com/ninedraft/navidrome-wrapped/internal/storage"
 	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
+	"github.com/ninedraft/navidrome-wrapped/internal/testdb"
 	wrapped "github.com/ninedraft/navidrome-wrapped/navidrome-plugin"
 	"github.com/stretchr/testify/mock"
 )
 
 func TestRefreshPublishesSnapshots(t *testing.T) {
 	ctx := t.Context()
-	pool, err := storage.Open(filepath.Join(t.TempDir(), "wrapped.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := pool.Close(); err != nil {
-			t.Errorf("close storage: %v", err)
-		}
-	})
-	if err := migrator.Up(ctx, slog.New(slog.DiscardHandler), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testdb.Open(t)
 	queries := db.New(pool)
 	mux := http.NewServeMux()
 	ingest.Register(mux, pool, []byte("test-token"))

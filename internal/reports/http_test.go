@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -19,28 +17,16 @@ import (
 	"time"
 
 	"github.com/ninedraft/navidrome-wrapped/internal/ingest"
-	"github.com/ninedraft/navidrome-wrapped/internal/migrator"
 	"github.com/ninedraft/navidrome-wrapped/internal/reports"
-	"github.com/ninedraft/navidrome-wrapped/internal/storage"
 	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
+	"github.com/ninedraft/navidrome-wrapped/internal/testdb"
 )
 
 func TestPrivateReports(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	pool, err := storage.Open(filepath.Join(t.TempDir(), "wrapped.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := pool.Close(); err != nil {
-			t.Errorf("close storage: %v", err)
-		}
-	})
-	if err := migrator.Up(ctx, slog.New(slog.DiscardHandler), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testdb.Open(t)
 	queries, err := db.Prepare(ctx, pool)
 	if err != nil {
 		t.Fatal(err)

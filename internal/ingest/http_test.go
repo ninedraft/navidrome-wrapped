@@ -10,11 +10,9 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -24,9 +22,8 @@ import (
 	"uuid"
 
 	"github.com/ninedraft/navidrome-wrapped/internal/ingest"
-	"github.com/ninedraft/navidrome-wrapped/internal/migrator"
-	"github.com/ninedraft/navidrome-wrapped/internal/storage"
 	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
+	"github.com/ninedraft/navidrome-wrapped/internal/testdb"
 )
 
 const validUpload = `{
@@ -55,18 +52,7 @@ const authorization = "Bearer test-token"
 
 func newUploadRoute(t *testing.T) (*http.ServeMux, *sql.DB) {
 	t.Helper()
-	pool, err := storage.Open(filepath.Join(t.TempDir(), "wrapped.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := pool.Close(); err != nil {
-			t.Errorf("close storage: %v", err)
-		}
-	})
-	if err := migrator.Up(t.Context(), slog.New(slog.DiscardHandler), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testdb.Open(t)
 	mux := http.NewServeMux()
 	ingest.Register(mux, pool, []byte("test-token"))
 	return mux, pool
