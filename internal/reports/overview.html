@@ -116,12 +116,10 @@
     .rank-line > strong { min-width: 3ch; text-align: end; font-size: .85rem; line-height: 1.22 }
     .rank-bar { display: block; height: .22rem; margin-block-start: .22rem; border-radius: 1rem; background: #3c4656; overflow: hidden }
     .rank-bar::before { content: ""; display: block; width: var(--fill); height: 100%; background: var(--blue) }
-    .rank-pages { display: flex; flex-direction: column; gap: .55rem; flex: 1 }
     :is(#artists .rank-list, .album-list):has(> li:nth-child(5)) {
       flex: 1; display: flex; flex-direction: column;
       & > li { flex: auto; align-content: center }
     }
-    #tracks .rank-pages { flex: none }
     .cover-pile {
       flex: 1; min-height: 0; container-type: size; isolation: isolate;
       display: flex; align-items: center; justify-content: center;
@@ -140,12 +138,10 @@
     @container (height < 3rem) {
       .cover-pile .art { display: none }
     }
-    .page-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; color: var(--muted); font-size: .85rem }
-    .page-controls > span { margin-inline-end: .25rem; font-variant-numeric: tabular-nums }
-    .action, .page-controls button {
+    .action {
       background: #282f3a; border: 1px solid #495569; border-radius: .35rem; min-height: 2.35rem; padding: .3rem .7rem;
     }
-    .action:hover:not(:disabled), .page-controls button:hover, .page-controls button[aria-pressed="true"] { background: #324c70; color: var(--text) }
+    .action:hover:not(:disabled) { background: #324c70; color: var(--text) }
     .album-list { list-style: none; margin: 0; padding: 0 }
     .album-list li {
       display: grid; grid-template-columns: 2.2ch auto minmax(0, 1fr) auto; align-items: center;
@@ -191,10 +187,10 @@
     @media (max-width: 35rem) {
       .slide { min-height: min(calc(100vw + .5rem), 36rem); padding-inline: 1rem }
       .deck[data-ready] .slide[inert] { contain: size }
-      :is(#artists, #albums):not([inert]):has([data-rank-page]:not([hidden]) > li:nth-child(5)),
+      :is(#artists, #albums):not([inert]):has(ol > li:nth-child(5)),
       #tracks:not([inert]):has(.cover-pile .art + .art) { min-height: min(39.5rem, 100vw + 17rem, 100svh - 13rem) }
       .sections a { display: grid; align-items: center; min-height: 2.75rem; padding-inline: .5rem; font-size: .83rem }
-      .action, .page-controls button { min-height: 2.75rem }
+      .action { min-height: 2.75rem }
       .months { grid-template-columns: minmax(0, 1fr); gap: .15rem }
       .month { grid-template-columns: 2.1rem minmax(0, 1fr) auto; gap: .4rem; align-items: center; min-height: 1.8rem; padding-inline: .35rem; text-align: start }
       .plot { display: contents }
@@ -257,10 +253,8 @@
         <header class="slide-header"><h2 id="artists-title">Top artists</h2>{{if .Report.TopArtists}}<p class="subtle">Ranked by plays</p>{{end}}</header>
         {{with .Report.TopArtists}}
         {{$top := index . 0}}
-        <div class="rank-pages">
-          {{range rankPages .}}
-          <ol class="rank-list" data-rank-page start="{{(index . 0).Rank}}">
-            {{range .}}
+        <ol class="rank-list">
+          {{range topRanks .}}
             <li value="{{.Place}}"{{if eq .Rank 1}} class="featured"{{end}}>
               {{if eq .Rank 1}}
               <div class="feature">
@@ -276,20 +270,16 @@
               {{end}}
               <span class="rank-bar" style="--fill:{{percent .Plays $top.Plays}}%" aria-hidden="true"></span>
             </li>
-            {{end}}
-          </ol>
           {{end}}
-        </div>
+        </ol>
         {{else}}<p class="empty">No artist rankings for this report.</p>{{end}}
       </section>
 
       <section id="tracks" class="slide rank-slide" aria-labelledby="tracks-title">
         <header class="slide-header"><h2 id="tracks-title">Top tracks</h2>{{if .Report.TopTracks}}<p class="subtle">Ranked by plays</p>{{end}}</header>
         {{with .Report.TopTracks}}
-        <div class="rank-pages">
-          {{range rankPages .}}
-          <ol class="rank-list" data-rank-page start="{{(index . 0).Rank}}">
-            {{range .}}
+        <ol class="rank-list">
+          {{range topRanks .}}
             <li value="{{.Place}}"{{if eq .Rank 1}} class="featured"{{end}}>
               {{if eq .Rank 1}}
               <div class="feature">
@@ -310,10 +300,8 @@
               </div>
               {{end}}
             </li>
-            {{end}}
-          </ol>
           {{end}}
-        </div>
+        </ol>
         {{if ge (len $.Report.TopAlbums) 2}}
         <div class="cover-pile" aria-hidden="true">
           {{range $index, $album := $.Report.TopAlbums}}
@@ -328,20 +316,16 @@
       <section id="albums" class="slide rank-slide" aria-labelledby="albums-title">
         <header class="slide-header"><h2 id="albums-title">Top albums</h2>{{if .Report.TopAlbums}}<p class="subtle">Ranked by plays</p>{{end}}</header>
         {{with .Report.TopAlbums}}
-        <div class="rank-pages">
-          {{range rankPages .}}
-          <ol class="album-list" data-rank-page start="{{(index . 0).Rank}}" role="list">
-            {{range .}}
+        <ol class="album-list" role="list">
+          {{range topRanks .}}
             <li value="{{.Place}}">
               <span class="album-rank">#{{.Place}}</span>
               {{template "cover" (and .CoverDigest (print $base "covers/" .CoverDigest))}}
               <div><h3>{{.Name}}</h3>{{with .ArtistName}} <p class="subtle">· {{.}}</p>{{end}}</div>
               <strong class="album-plays">{{number .Plays}}</strong>
             </li>
-            {{end}}
-          </ol>
           {{end}}
-        </div>
+        </ol>
         {{else}}<p class="empty">No album rankings for this report.</p>{{end}}
       </section>
 
@@ -440,37 +424,6 @@
       goTo(active + (event.key === "ArrowRight" ? 1 : -1));
     });
     window.addEventListener("hashchange", openHash);
-
-    for (const group of deck.querySelectorAll(".rank-pages")) {
-      const pages = [...group.querySelectorAll("[data-rank-page]")];
-      if (pages.length < 2) continue;
-      const controls = document.createElement("div");
-      controls.className = "page-controls";
-      controls.setAttribute("role", "group");
-      controls.setAttribute("aria-label", "Ranking pages");
-      const label = document.createElement("span");
-      label.setAttribute("role", "status");
-      controls.append(label);
-      const last = pages.at(-1);
-      const total = last.start + last.children.length - 1;
-      const buttons = pages.map((page, index) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = page.start + "–" + (page.start + page.children.length - 1);
-        button.addEventListener("click", () => showPage(index));
-        controls.append(button);
-        return button;
-      });
-      function showPage(index) {
-        for (const [i, page] of pages.entries()) {
-          page.hidden = i !== index;
-          buttons[i].setAttribute("aria-pressed", i === index);
-        }
-        label.textContent = "Showing " + buttons[index].textContent + " of " + total;
-      }
-      group.append(controls);
-      showPage(0);
-    }
 
     const months = [...deck.querySelectorAll(".month")];
     const monthDetail = deck.querySelector(".month-detail");

@@ -13,10 +13,10 @@ import (
 var overviewHTML string
 
 var overview = template.Must(template.New("overview").Funcs(template.FuncMap{
-	"activity":  overviewActivityFor,
-	"number":    overviewNumber,
-	"percent":   overviewPercent,
-	"rankPages": overviewRankPages,
+	"activity": overviewActivityFor,
+	"number":   overviewNumber,
+	"percent":  overviewPercent,
+	"topRanks": overviewTopRanks,
 }).Parse(overviewHTML))
 
 type overviewRank struct {
@@ -24,7 +24,8 @@ type overviewRank struct {
 	Place int
 }
 
-func overviewRankPages(ranks []ranking) [][]overviewRank {
+func overviewTopRanks(ranks []ranking) []overviewRank {
+	ranks = ranks[:min(len(ranks), 10)]
 	entries := make([]overviewRank, 0, len(ranks))
 	place := 0
 	for i, entry := range ranks {
@@ -33,7 +34,7 @@ func overviewRankPages(ranks []ranking) [][]overviewRank {
 		}
 		entries = append(entries, overviewRank{ranking: entry, Place: place})
 	}
-	return slices.Collect(slices.Chunk(entries, 10))
+	return entries
 }
 
 type overviewMonth struct {

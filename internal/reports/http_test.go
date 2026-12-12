@@ -79,11 +79,11 @@ func TestPrivateReports(t *testing.T) {
 	emptyID := upload("pat", empty)
 	sharedID := upload("quinn", withCovers)
 	tieID := upload("tie", `{
-		"timezone":"UTC","first_play":"2026-01-01T00:00:00Z","total_plays":78,"unique_tracks":11,"unresolved_plays":0,
-		"monthly_plays":[39,39,0,0,0,0,0,0,0,0,0,0],
+		"timezone":"UTC","first_play":"2026-01-01T00:00:00Z","total_plays":80,"unique_tracks":11,"unresolved_plays":0,
+		"monthly_plays":[40,40,0,0,0,0,0,0,0,0,0,0],
 		"top_tracks":[{"name":"North","plays":12},{"name":"East","plays":11},{"name":"South","plays":10},
 			{"name":"West","plays":9},{"name":"Up","plays":8},{"name":"Down","plays":7},
-			{"name":"A","plays":6},{"name":"B","plays":5},{"name":"C","plays":4},{"name":"D","plays":3},{"name":"E","plays":3}],
+			{"name":"A","plays":6},{"name":"B","plays":5},{"name":"C","plays":4},{"name":"D","plays":4},{"name":"E","plays":4}],
 		"top_artists":[],"top_albums":[]
 	}`)
 
@@ -153,8 +153,15 @@ func TestPrivateReports(t *testing.T) {
 		t.Parallel()
 
 		html := get(t, "/wrapped/"+tieID+"/2026", http.StatusOK, "tie").Body.String()
-		if !strings.Contains(html, `data-rank-page start="11"`) || strings.Count(html, `<li value="10">`) != 2 {
-			t.Error("tied entries should share rank 10 across ranking pages")
+		if strings.Count(html, "<li value=") != 10 || strings.Count(html, `<li value="9">`) != 2 || strings.Contains(html, `>E</span>`) {
+			t.Error("overview should show the first ten entries in export order, with two entries sharing rank 9")
+		}
+		tieExport := "/api/v1/reports/" + tieID + "/2026/"
+		if body := get(t, tieExport+"report.json", http.StatusOK, "tie").Body.String(); !strings.Contains(body, `"name":"E"`) {
+			t.Error("JSON export should include the eleventh track")
+		}
+		if body := get(t, tieExport+"report.csv", http.StatusOK, "tie").Body.String(); !strings.Contains(body, "track,,,11,E,,4\n") {
+			t.Error("CSV export should include the eleventh track")
 		}
 		for _, want := range []string{"January · Tied for busiest month", `data-month="February" data-peak`} {
 			if !strings.Contains(html, want) {
