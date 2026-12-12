@@ -98,7 +98,7 @@
     .rank-slide { gap: .65rem }
     .rank-slide h2 { font-size: clamp(1.75rem, 4.2svh, 2.4rem) }
     .rank-slide .slide-header > p { font-size: .85rem }
-    .feature { min-width: 0; display: grid; gap: .1rem; padding-block: .1rem .2rem }
+    .feature { position: relative; min-width: 0; display: grid; gap: .1rem; padding-block: .1rem .2rem }
     .feature:has(.art) { grid-template-columns: auto minmax(0, 1fr); column-gap: .55rem; align-items: center }
     .feature h3 { font-size: clamp(1.2rem, 2.8svh, 1.55rem) }
     .feature .art { width: 2.65rem }
@@ -108,9 +108,8 @@
     .rank-list { margin: 0; padding-inline-start: 1.75rem; font-variant-numeric: tabular-nums }
     .rank-list li { padding: .3rem 0 .3rem .15rem; border-bottom: 1px solid var(--line) }
     .rank-list li::marker { color: var(--muted); font-size: .84rem; font-weight: 650 }
-    .rank-list .featured { position: relative }
     .rank-list .featured::marker { content: "" }
-    .feature-rank { position: absolute; inset: .35rem auto auto -1.15rem; color: var(--blue); font-size: .84rem; font-weight: 650 }
+    .feature-rank { position: absolute; inset: .05rem auto auto -1.3rem; color: var(--blue); font-size: .84rem; font-weight: 650 }
     .rank-line { display: flex; gap: .55rem; align-items: center; min-width: 0 }
     .rank-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .9rem; font-weight: 650; line-height: 1.22 }
     .rank-copy small { color: var(--muted); font-size: .8rem; font-weight: 450 }
@@ -118,6 +117,10 @@
     .rank-bar { display: block; height: .22rem; margin-block-start: .22rem; border-radius: 1rem; background: #3c4656; overflow: hidden }
     .rank-bar::before { content: ""; display: block; width: var(--fill); height: 100%; background: var(--blue) }
     .rank-pages { display: flex; flex-direction: column; gap: .55rem; flex: 1 }
+    :is(#artists .rank-list, .album-list):has(> li:nth-child(5)) {
+      flex: 1; display: flex; flex-direction: column;
+      & > li { flex: auto; align-content: center }
+    }
     #tracks .rank-pages { flex: none }
     .cover-pile {
       flex: 1; min-height: 0; container-type: size; isolation: isolate;
@@ -188,6 +191,7 @@
     @media (max-width: 35rem) {
       .slide { min-height: min(calc(100vw + .5rem), 36rem); padding-inline: 1rem }
       .deck[data-ready] .slide[inert] { contain: size }
+      :is(#artists, #albums):not([inert]):has([data-rank-page]:not([hidden]) > li:nth-child(5)),
       #tracks:not([inert]):has(.cover-pile .art + .art) { min-height: min(39.5rem, 100vw + 17rem, 100svh - 13rem) }
       .sections a { display: grid; align-items: center; min-height: 2.75rem; padding-inline: .5rem; font-size: .83rem }
       .action, .page-controls button { min-height: 2.75rem }
@@ -259,8 +263,8 @@
             {{range .}}
             <li value="{{.Place}}"{{if eq .Rank 1}} class="featured"{{end}}>
               {{if eq .Rank 1}}
-              <span class="feature-rank" aria-hidden="true">{{.Place}}.</span>
               <div class="feature">
+                <span class="feature-rank" aria-hidden="true">{{.Place}}.</span>
                 <h3>{{.Name}}</h3>
                 <p class="feature-meta">
                   <strong class="feature-stat">{{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}</strong>
@@ -288,8 +292,8 @@
             {{range .}}
             <li value="{{.Place}}"{{if eq .Rank 1}} class="featured"{{end}}>
               {{if eq .Rank 1}}
-              <span class="feature-rank" aria-hidden="true">{{.Place}}.</span>
               <div class="feature">
+                <span class="feature-rank" aria-hidden="true">{{.Place}}.</span>
                 {{template "cover" (and .CoverDigest (print $base "covers/" .CoverDigest))}}
                 <div class="feature-copy">
                   <h3>{{.Name}}</h3>
