@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/plugins/pdk/go/host"
@@ -20,6 +21,7 @@ type reportBody struct {
 	TopTracks       []ranking  `json:"top_tracks"`
 	TopArtists      []ranking  `json:"top_artists"`
 	TopAlbums       []ranking  `json:"top_albums"`
+	TopGenres       []ranking  `json:"top_genres,omitempty"`
 }
 
 type ranking struct {
@@ -55,6 +57,8 @@ func aggregateReport(settings refreshSettings, scrobbles []host.ScrobbleRef, res
 	report := reportBody{Timezone: settings.Location.String()}
 	seen := make(map[string]struct{})
 	tracks, artists, albums := make(rankingCounts), make(rankingCounts), make(rankingCounts)
+	genres := make(rankingCounts)
+	seenGenres := make(map[string]struct{})
 	for _, scrobble := range scrobbles {
 		if scrobble.SubmissionTime < settings.StartUnix || scrobble.SubmissionTime >= settings.EndUnix {
 			continue
@@ -74,6 +78,18 @@ func aggregateReport(settings refreshSettings, scrobbles []host.ScrobbleRef, res
 		}
 		tracks.count(track.ID, track.Title, track.Artist)
 		albums.count(track.AlbumID, track.Album, track.AlbumArtist)
+		clear(seenGenres)
+		for _, tag := range track.Genres {
+			for value := range strings.SplitSeq(tag, "|") {
+				name := strings.TrimSpace(value)
+				id := strings.ToLower(name)
+				if _, seen := seenGenres[id]; seen || id == "" || id == "na" || id == "n/a" {
+					continue
+				}
+				seenGenres[id] = struct{}{}
+				genres.count(id, name, "")
+			}
+		}
 		for _, participant := range track.Participants {
 			if participant.Role == "artist" {
 				artists.count(participant.ID, participant.Name, "")
@@ -85,5 +101,6 @@ func aggregateReport(settings refreshSettings, scrobbles []host.ScrobbleRef, res
 	report.TopTracks = tracks.top()
 	report.TopArtists = artists.top()
 	report.TopAlbums = albums.top()
+	report.TopGenres = genres.top()
 	return report
 }

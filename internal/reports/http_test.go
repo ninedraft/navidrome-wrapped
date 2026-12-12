@@ -47,7 +47,8 @@ func TestPrivateReports(t *testing.T) {
 		"monthly_plays":[0,0,0,0,0,0,0,0,0,0,4,0],
 		"top_tracks":[{"name":"North, \"Live\"","artist_name":"Signals, \"The\"","plays":2},{"name":"=2+2","plays":1}],
 		"top_artists":[{"name":"Signals, \"The\"","plays":3}],
-		"top_albums":[{"name":"Routes","artist_name":"","plays":3}]
+		"top_albums":[{"name":"Routes","artist_name":"","plays":3}],
+		"top_genres":[{"name":"Rock & Roll","plays":3},{"name":"Folk","plays":2}]
 	}`, cutoff.Add(-time.Millisecond).Format(time.RFC3339Nano))
 	const empty = `{
 		"timezone":"UTC","first_play":null,"total_plays":0,"unique_tracks":0,"unresolved_plays":0,
@@ -73,7 +74,7 @@ func TestPrivateReports(t *testing.T) {
 	}
 	// A lossy 2×2 WebP used for both track and album covers.
 	const encoded = "UklGRjgAAABXRUJQVlA4ICwAAACwAQCdASoCAAIAAgA0JaACdLoABDAAAP7wm0P/EOdu/gVsU/8Buvi2XwAAAA=="
-	withCovers := strings.ReplaceAll(listening, `"plays":2}`, `"plays":2,"cover_base64":"`+encoded+`"}`)
+	withCovers := strings.Replace(listening, `"plays":2}`, `"plays":2,"cover_base64":"`+encoded+`"}`, 1)
 	withCovers = strings.ReplaceAll(withCovers, `"artist_name":"","plays":3}`, `"artist_name":"","plays":3,"cover_base64":"`+encoded+`"}`)
 	ownerID := upload("sam", withCovers)
 	emptyID := upload("pat", empty)
@@ -126,6 +127,9 @@ func TestPrivateReports(t *testing.T) {
 			`<dt>Total recorded plays</dt><dd class="total">4</dd>`,
 			`<dt>Unresolved plays</dt><dd>1</dd>`,
 			`id="artists-title">Top artists</h2>`,
+			`id="genres-title">Top genres</h2>`,
+			`<h3>Rock &amp; Roll</h3>`,
+			`<span class="rank-copy">Folk</span><strong>2</strong>`,
 			`aria-label="November, 4 plays"`,
 			"November · Busiest month",
 			"75.0% of recorded plays",
@@ -145,6 +149,9 @@ func TestPrivateReports(t *testing.T) {
 			t.Error("the featured track should appear once, as the first ranking entry")
 		}
 		emptyPage := get(t, "/wrapped/"+emptyID+"/2026", http.StatusOK, "pat").Body.String()
+		if !strings.Contains(emptyPage, "No genre data for this report.") {
+			t.Error("overview should show the genres empty state for older snapshots")
+		}
 		if !strings.Contains(emptyPage, `<dd class="total">0</dd>`) || !strings.Contains(emptyPage, "No track rankings for this report.") || !strings.Contains(emptyPage, "No plays in this report.") {
 			t.Error("overview should render zero plays and an empty ranking")
 		}
@@ -279,6 +286,8 @@ func TestPrivateReports(t *testing.T) {
 					[]string{"track", "", "", "2", "'=2+2", "", "1"},
 					[]string{"artist", "", "", "1", `Signals, "The"`, "", "3"},
 					[]string{"album", "", "", "1", "Routes", "", "3"},
+					[]string{"genre", "", "", "1", "Rock & Roll", "", "3"},
+					[]string{"genre", "", "", "2", "Folk", "", "2"},
 				)
 			}
 			if !slices.EqualFunc(rows, want, slices.Equal[[]string]) {

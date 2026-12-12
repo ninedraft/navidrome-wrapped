@@ -37,6 +37,7 @@ func writeCSV(w io.Writer, data snapshot) error {
 		{"track", r.TopTracks},
 		{"artist", r.TopArtists},
 		{"album", r.TopAlbums},
+		{"genre", r.TopGenres},
 	} {
 		for _, entry := range group.entries {
 			artist := ""

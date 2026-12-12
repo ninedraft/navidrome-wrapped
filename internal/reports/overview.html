@@ -116,10 +116,12 @@
     .rank-line > strong { min-width: 3ch; text-align: end; font-size: .85rem; line-height: 1.22 }
     .rank-bar { display: block; height: .22rem; margin-block-start: .22rem; border-radius: 1rem; background: #3c4656; overflow: hidden }
     .rank-bar::before { content: ""; display: block; width: var(--fill); height: 100%; background: var(--blue) }
-    :is(#artists .rank-list, .album-list):has(> li:nth-child(5)) {
+    :is(#artists .rank-list, #genres .rank-list, .album-list):has(> li:nth-child(5)) {
       flex: 1; display: flex; flex-direction: column;
       & > li { flex: auto; align-content: center }
     }
+    #genres .feature h3 { color: var(--blue); font-size: clamp(1.45rem, 3.8svh, 2.2rem) }
+    .genre-note { font-size: .8rem }
     .cover-pile {
       flex: 1; min-height: 0; container-type: size; isolation: isolate;
       display: flex; align-items: center; justify-content: center;
@@ -189,9 +191,9 @@
     @media (max-width: 35rem) {
       .slide { min-height: min(calc(100vw + .5rem), 36rem); padding-inline: 1rem }
       .deck[data-ready] .slide[inert] { contain: size }
-      :is(#artists, #albums):not([inert]):has(ol > li:nth-child(5)),
+      :is(#artists, #albums, #genres):not([inert]):has(ol > li:nth-child(5)),
       #tracks:not([inert]):has(.cover-pile .art + .art) { min-height: min(39.5rem, 100vw + 17rem, 100svh - 13rem) }
-      .sections a { display: grid; align-items: center; min-height: 2.75rem; padding-inline: .5rem; font-size: .83rem }
+      .sections a { display: grid; align-items: center; min-height: 2.75rem; padding-inline: .3rem; font-size: .83rem }
       .action { min-height: 2.75rem }
       .position { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
       .actions { width: 100% }
@@ -221,6 +223,7 @@
       <a href="#artists">Artists</a>
       <a href="#tracks">Tracks</a>
       <a href="#albums">Albums</a>
+      <a href="#genres">Genres</a>
       <a href="#activity">Activity</a>
     </nav>
     <div class="deck" tabindex="0" role="region" aria-label="Wrapped cards">
@@ -332,6 +335,30 @@
           {{end}}
         </ol>
         {{else}}<p class="empty">No album rankings for this report.</p>{{end}}
+      </section>
+
+      <section id="genres" class="slide rank-slide" aria-labelledby="genres-title">
+        <header class="slide-header"><h2 id="genres-title">Top genres</h2>{{if .Report.TopGenres}}<p class="subtle">Ranked by plays</p>{{end}}</header>
+        {{with .Report.TopGenres}}
+        {{$top := index . 0}}
+        <ol class="rank-list">
+          {{range $index, $_ := topRanks .}}
+            <li value="{{.Place}}"{{if eq $index 0}} class="featured"{{end}}>
+              {{if eq $index 0}}
+              <div class="feature">
+                <span class="feature-rank" aria-hidden="true">{{.Place}}.</span>
+                <h3>{{.Name}}</h3>
+                <p class="feature-meta"><strong class="feature-stat">{{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}</strong></p>
+              </div>
+              {{else}}
+              <div class="rank-line"><span class="rank-copy">{{.Name}}</span><strong>{{number .Plays}}</strong></div>
+              {{end}}
+              <span class="rank-bar" style="--fill:{{percent .Plays $top.Plays}}%" aria-hidden="true"></span>
+            </li>
+          {{end}}
+        </ol>
+        <p class="genre-note subtle">A play can count toward more than one genre.</p>
+        {{else}}<p class="empty">No genre data for this report.</p>{{end}}
       </section>
 
       <section id="activity" class="slide" aria-labelledby="activity-title">

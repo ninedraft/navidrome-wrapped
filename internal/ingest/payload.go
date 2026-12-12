@@ -28,6 +28,7 @@ type reportBody struct {
 	TopTracks       []ranking    `json:"top_tracks"`
 	TopArtists      []ranking    `json:"top_artists"`
 	TopAlbums       []ranking    `json:"top_albums"`
+	TopGenres       []ranking    `json:"top_genres"`
 }
 
 type nullableTime struct {
@@ -69,11 +70,12 @@ type rankingGroup struct {
 	entries []ranking
 }
 
-func (r reportBody) rankings() [3]rankingGroup {
+func (r reportBody) rankings() [4]rankingGroup {
 	return [...]rankingGroup{
 		{"track", r.TopTracks},
 		{"artist", r.TopArtists},
 		{"album", r.TopAlbums},
+		{"genre", r.TopGenres},
 	}
 }
 
@@ -144,17 +146,30 @@ func (upload reportUpload) validate(now time.Time) error {
 
 	resolved := *r.TotalPlays - *r.UnresolvedPlays
 	for _, group := range r.rankings() {
-		if group.entries == nil || len(group.entries) > 20 {
+		isGenre := group.kind == "genre"
+		if (!isGenre && group.entries == nil) || len(group.entries) > 20 {
 			return fmt.Errorf("%s ranking must be an array of at most 20 entries", group.kind)
 		}
 		previous, remaining := resolved, resolved
+		var genreNames map[string]struct{}
+		if isGenre {
+			genreNames = make(map[string]struct{}, len(group.entries))
+		}
 		for i, entry := range group.entries {
 			if entry.Name == nil || entry.Plays < 1 || entry.Plays > previous || entry.Plays > remaining ||
-				(group.kind == "artist" && (entry.ArtistName.present || entry.CoverBase64.present)) {
+				((group.kind == "artist" || isGenre) && (entry.ArtistName.present || entry.CoverBase64.present)) {
 				return fmt.Errorf("invalid %s ranking entry %d", group.kind, i+1)
 			}
 			previous = entry.Plays
-			remaining -= entry.Plays
+			if isGenre {
+				name := strings.ToLower(strings.TrimSpace(*entry.Name))
+				if _, found := genreNames[name]; name == "" || found {
+					return fmt.Errorf("invalid or duplicate genre name at rank %d", i+1)
+				}
+				genreNames[name] = struct{}{}
+			} else {
+				remaining -= entry.Plays
+			}
 		}
 	}
 

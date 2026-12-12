@@ -167,6 +167,10 @@ func TestUploadSnapshotValidation(t *testing.T) {
 		{"too many entries", `{"name":"Artist","plays":3}`, strings.Repeat(`{"name":"Artist","plays":1},`, 20) + `{"name":"Artist","plays":1}`, http.StatusBadRequest},
 		{"artist credit on artist", `"name":"Artist","plays":3`, `"name":"Artist","artist_name":"Artist","plays":3`, http.StatusBadRequest},
 		{"cover on artist", `"name":"Artist","plays":3`, `"name":"Artist","cover_base64":"AA==","plays":3`, http.StatusBadRequest},
+		{"genre count exceeds resolved plays", `"top_albums":`, `"top_genres":[{"name":"Rock","plays":4}],"top_albums":`, http.StatusBadRequest},
+		{"duplicate genre", `"top_albums":`, `"top_genres":[{"name":"Rock","plays":2},{"name":" rock ","plays":1}],"top_albums":`, http.StatusBadRequest},
+		{"blank genre", `"top_albums":`, `"top_genres":[{"name":" ","plays":1}],"top_albums":`, http.StatusBadRequest},
+		{"cover on genre", `"top_albums":`, `"top_genres":[{"name":"Rock","plays":1,"cover_base64":"AA=="}],"top_albums":`, http.StatusBadRequest},
 		{"null artist credit", `"artist_name":"Artist"`, `"artist_name":null`, http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -421,6 +425,7 @@ func TestUploadSnapshotReplacement(t *testing.T) {
 		}
 	}
 	populated := strings.Replace(validUpload, "2026-01-03T19:00:00Z", "2026-01-03T19:00:00.123Z", 1)
+	populated = strings.Replace(populated, `"top_albums":`, `"top_genres":[{"name":"Rock","plays":3},{"name":"Folk","plays":2}],"top_albums":`, 1)
 	checkUpload(populated, http.StatusNoContent)
 	initial := readSnapshot(t, q, 2026)
 	id := initial.report.ListenerUUID
@@ -434,8 +439,9 @@ func TestUploadSnapshotReplacement(t *testing.T) {
 	if len(initial.months) != 12 || initial.months[0].Plays != 4 || initial.months[11].Plays != 0 {
 		t.Fatalf("unexpected initial months: %+v", initial.months)
 	}
-	if r := initial.rankings; len(r) != 4 || r[2].Name != "First" || r[2].Rank != 1 || r[2].ArtistName.String != "Artist" ||
-		r[3].Name != "Second" || r[3].Rank != 2 || r[3].ArtistName.Valid {
+	if r := initial.rankings; len(r) != 6 || r[2].Kind != "genre" || r[2].Name != "Rock" || r[3].Name != "Folk" ||
+		r[4].Name != "First" || r[4].Rank != 1 || r[4].ArtistName.String != "Artist" ||
+		r[5].Name != "Second" || r[5].Rank != 2 || r[5].ArtistName.Valid {
 		t.Fatalf("unexpected initial rankings: %+v", r)
 	}
 

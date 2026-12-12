@@ -28,6 +28,7 @@ type report struct {
 	TopTracks       []ranking  `json:"top_tracks"`
 	TopArtists      []ranking  `json:"top_artists"`
 	TopAlbums       []ranking  `json:"top_albums"`
+	TopGenres       []ranking  `json:"top_genres,omitempty"`
 }
 
 type ranking struct {
@@ -91,6 +92,8 @@ func (s source) load(ctx context.Context, key db.GetReportParams) (snapshot, err
 			r.TopArtists = append(r.TopArtists, entry)
 		case "album":
 			r.TopAlbums = append(r.TopAlbums, entry)
+		case "genre":
+			r.TopGenres = append(r.TopGenres, entry)
 		}
 	}
 	return snapshot{

@@ -31,13 +31,15 @@ func TestAggregateReport(t *testing.T) {
 	resolved := map[string]*types.Track{
 		"a": {
 			ID: "resolved-a", Title: "Song", Artist: "Primary & Guest", AlbumID: "album", Album: "Release", AlbumArtist: "Various",
+			Genres: []string{"Rock | Alternative", " rock ", "NA", "N/A", " "},
 			Participants: []types.ArtistRef{
 				{ID: "composer", Name: "Composer", Role: "composer"},
 				{ID: "primary", Name: "Primary", Role: "artist"},
 				{ID: "guest", Name: "Guest", Role: "artist"},
 			},
 		},
-		"b": {ID: "resolved-b", Title: "Other", AlbumID: "album", Album: "Release", AlbumArtist: "Various"},
+		"b":        {ID: "resolved-b", Title: "Other", AlbumID: "album", Album: "Release", AlbumArtist: "Various", Genres: []string{"ROCK"}},
+		"excluded": {Genres: []string{"December"}},
 	}
 	resolved["alias"] = resolved["b"]
 	report := wrapped.AggregateReport(settings, []host.ScrobbleRef{
@@ -51,7 +53,8 @@ func TestAggregateReport(t *testing.T) {
 	want := `{"timezone":"Asia/Nicosia","first_play":"2026-01-02T23:59:59Z","total_plays":5,` +
 		`"unique_tracks":4,"unresolved_plays":1,"monthly_plays":[3,2,0,0,0,0,0,0,0,0,0,0],` +
 		`"top_tracks":[{"name":"Song","artist_name":"Primary & Guest","plays":2},{"name":"Other","plays":2}],` +
-		`"top_artists":[{"name":"Primary","plays":2}],"top_albums":[{"name":"Release","artist_name":"Various","plays":4}]}`
+		`"top_artists":[{"name":"Primary","plays":2}],"top_albums":[{"name":"Release","artist_name":"Various","plays":4}],` +
+		`"top_genres":[{"name":"Rock","plays":4},{"name":"Alternative","plays":2}]}`
 	got, err := json.Marshal(report)
 	if err != nil || string(got) != want {
 		t.Fatalf("report = %s, %v; want %s", got, err, want)
@@ -70,16 +73,17 @@ func TestAggregateReport(t *testing.T) {
 		plays = append(plays, host.ScrobbleRef{MediaFileID: id, SubmissionTime: january})
 		resolved[id] = &types.Track{
 			ID: id, Title: id, AlbumID: id, Album: id,
+			Genres:       []string{id},
 			Participants: []types.ArtistRef{{ID: id, Name: id, Role: "artist"}},
 		}
 	}
 	plays = append(plays, plays[0])
 	report = wrapped.AggregateReport(settings, plays, resolved)
-	if len(report.TopTracks) != 20 || len(report.TopArtists) != 20 || len(report.TopAlbums) != 20 {
+	if len(report.TopTracks) != 20 || len(report.TopArtists) != 20 || len(report.TopAlbums) != 20 || len(report.TopGenres) != 20 {
 		t.Fatal("expected 20 entries in each ranking")
 	}
 	for i, want := range []string{"20", "00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18"} {
-		if report.TopTracks[i].Name != want || report.TopArtists[i].Name != want || report.TopAlbums[i].Name != want {
+		if report.TopTracks[i].Name != want || report.TopArtists[i].Name != want || report.TopAlbums[i].Name != want || report.TopGenres[i].Name != want {
 			t.Errorf("rank %d: expected %q in all rankings", i+1, want)
 		}
 	}

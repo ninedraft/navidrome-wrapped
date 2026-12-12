@@ -19,6 +19,7 @@ After the preview, move refreshes to Navidrome's SQLite-backed task queue. Enque
 - A month can have plays only if it includes at least one second in the collection window. When available, `first_play` falls in the earliest month with plays.
 - Count distinct scrobbled media file IDs in `unique_tracks`, including unresolved IDs. Scrobbles with unresolved IDs count toward `total_plays`, `monthly_plays`, and `unresolved_plays`. Rankings use resolved tracks.
 - Group rankings by Navidrome track, album, or artist ID. Credit each play to the first track participant with role `artist`. A play contributes to a ranking when the corresponding ID is available. Sort by descending plays, then ascending ID.
+- Use the resolved track's Navidrome genre tags. Split pipe-delimited tags, trim whitespace, skip blank names and the placeholders `NA` and `N/A`, and group names by lowercase spelling. Count each play once per genre, preserving the first spelling seen for display. Sort by descending plays, then by the lowercase name.
 
 ## Listener identity
 
@@ -128,7 +129,11 @@ The service builds this JSON export envelope from the stored rows.
           "$ref": "#/$defs/ranking",
           "items": { "properties": { "artist_name": false } }
         },
-        "top_albums": { "$ref": "#/$defs/ranking" }
+        "top_albums": { "$ref": "#/$defs/ranking" },
+        "top_genres": {
+          "$ref": "#/$defs/ranking",
+          "items": { "properties": { "name": { "minLength": 1 }, "artist_name": false } }
+        }
       }
     }
   },
@@ -153,16 +158,18 @@ The service builds this JSON export envelope from the stored rows.
 
 `generated_at` and `first_play` use RFC 3339 in UTC. Generation times range from the Unix epoch through the end of 9999 in UTC. `first_play` is `null` when unavailable. `monthly_plays` runs from January through December, with December always zero. Ranking arrays use stored rank order, with empty arrays for empty rankings. Include `artist_name` for tracks and albums when available.
 
+`top_genres` is optional and omitted from exports with no genre rows. Genre names must be nonblank and unique after trimming and lowercasing. Each genre count is bounded by the resolved play count. The sum can exceed that count because tracks can have multiple genre tags.
+
 - HTML page at `GET /wrapped/{listenerUUID}/{year}`.
 - JSON export at `GET /api/v1/reports/{listenerUUID}/{year}/report.json`.
 - CSV export at `GET /api/v1/reports/{listenerUUID}/{year}/report.csv`.
 - Cover image at `GET /api/v1/reports/{listenerUUID}/{year}/covers/{digest}`, where `digest` is the lowercase hexadecimal SHA-256 digest of the stored bytes. The authenticated listener can fetch a cover only if a ranking in that report references it. The response uses the stored MIME type and `Cache-Control: private, no-store`.
 
-The CSV columns are `section,key,value,rank,name,artist_name,plays`. Report fields use `report` rows with a key and value. The `generated_at_unix` and `first_play_unix` values use Unix milliseconds, with a blank value for a missing first play. Monthly counts use `month` rows with keys 1 through 12 and a play count. Rankings use `track`, `artist`, and `album` rows with a one-based rank. The CSV prefixes ranking text that could be interpreted as a spreadsheet formula with an apostrophe.
+The CSV columns are `section,key,value,rank,name,artist_name,plays`. Report fields use `report` rows with a key and value. The `generated_at_unix` and `first_play_unix` values use Unix milliseconds, with a blank value for a missing first play. Monthly counts use `month` rows with keys 1 through 12 and a play count. Rankings use `track`, `artist`, `album`, and `genre` rows with a one-based rank. The CSV prefixes ranking text that could be interpreted as a spreadsheet formula with an apostrophe.
 
 ## Cards
 
-The HTML report is an English horizontal gallery of portrait cards with a recap, artist, track and album rankings, and monthly activity. The recap headlines total recorded plays and pairs the leading album or track cover with a blue vinyl illustration. Each ranking card shows the first ten entries in export order, or all entries when there are fewer than ten. Equal play counts share a displayed rank. JSON and CSV include all stored ranking entries. The featured track and ranked albums display stored cover art when available. The activity card highlights the busiest month and shows counts from January through November as columns on wider screens and horizontal bars on narrow screens.
+The HTML report is an English horizontal gallery of portrait cards with a recap, artist, track, album and genre rankings, and monthly activity. The recap headlines total recorded plays and pairs the leading album or track cover with a blue vinyl illustration. Each ranking card shows the first ten entries in export order, or all entries when there are fewer than ten. Equal play counts share a displayed rank. JSON and CSV include all stored ranking entries. The featured track and ranked albums display stored cover art when available. The Genres card highlights the leading genre and shows bars scaled to its play count. Reports with no stored genre rows show an empty state. The activity card highlights the busiest month and shows counts from January through November as columns on wider screens and horizontal bars on narrow screens.
 
 Copy PNG copies the active card to the clipboard in browsers that support PNG clipboard writes over HTTPS or localhost. The image includes the card's artwork and selected month, when applicable. The browser renders the image locally.
 
@@ -207,7 +214,7 @@ CREATE TABLE blobs (
 CREATE TABLE report_rankings (
     listener_uuid TEXT    NOT NULL,
     year          INTEGER NOT NULL,
-    kind          TEXT    NOT NULL CHECK (kind IN ('track', 'artist', 'album')),
+    kind          TEXT    NOT NULL CHECK (kind IN ('track', 'artist', 'album', 'genre')),
     rank          INTEGER NOT NULL CHECK (rank BETWEEN 1 AND 20),
     name          TEXT    NOT NULL,
     artist_name   TEXT,
