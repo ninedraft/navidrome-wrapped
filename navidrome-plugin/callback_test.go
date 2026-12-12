@@ -45,7 +45,7 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	for _, stub := range mocks {
 		t.Cleanup(func() { *stub = mock.Mock{} })
 	}
-	const endpoint = "https://wrapped.example.com/api/v1/reports"
+	endpoint := testIngestURL()
 	for key, value := range map[string]string{
 		"ingest_url": endpoint, "ingest_token": "test-token", "report_timezone": "Asia/Nicosia", "report_year": "2025",
 	} {

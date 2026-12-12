@@ -16,7 +16,7 @@ func TestAggregateReport(t *testing.T) {
 
 	settings, err := wrapped.ResolveRefresh(func(key string) (string, bool) {
 		values := map[string]string{
-			"ingest_url": "https://wrapped.example.com/api/v1/reports", "ingest_token": "test-token",
+			"ingest_url": testIngestURL(), "ingest_token": "test-token",
 			"report_timezone": "Asia/Nicosia",
 		}
 		value, ok := values[key]

@@ -21,10 +21,14 @@ With Go 1.27.5 and Make installed, run these from the repository root.
 | --- | --- |
 | `make build-plugin` | Installable plugin at `dist/navidrome-wrapped.ndp` with `LICENSE` inside |
 | `make build-service` | Service binary at `dist/navidrome-wrapped` with `dist/LICENSE` to distribute alongside it |
+| `make build-spk` | DSM 7 packages for amd64 and arm64 in `dist/synology/`, including the local ingest plugin |
+| `make check-spk` | Builds and checks both SPKs and both plugin manifests |
+
+SPK builds also need Python 3.10+ and jq.
 
 ## CI and releases
 
-GitHub Actions builds both artifacts, uploads the Go coverage profile as `go-coverage`, and runs race tests and lint on pull requests and branch or tag pushes. Pushing a version tag such as `v0.1.0` publishes service archives for Linux and macOS on amd64 and arm64, the installable `.ndp` plugin, and SHA-256 checksums after CI passes.
+GitHub Actions builds the artifacts, uploads the Go coverage profile as `go-coverage`, and runs race tests and lint on pull requests and branch or tag pushes. Pushing a version tag such as `v0.1.0` publishes service archives for Linux and macOS on amd64 and arm64, the installable `.ndp` plugin, both DSM SPKs, and SHA-256 checksums after CI passes.
 
 Rehearse a release locally with Go, Make, and mise installed.
 
@@ -35,7 +39,18 @@ mise exec -- goreleaser release --snapshot --clean
 unzip -Z1 dist/navidrome-wrapped.ndp
 ```
 
-The snapshot writes service archives and checksums to `dist/goreleaser/` and the plugin to `dist/navidrome-wrapped.ndp`.
+The snapshot writes service archives and checksums to `dist/goreleaser/`, the standard plugin to `dist/navidrome-wrapped.ndp`, and the SPKs to `dist/synology/`.
+
+## Synology DSM 7
+
+The SPKs are built for DSM 7.0-41890 or later on x86-64 and 64-bit ARM. Installation requires a native DSM package named `navidrome` at v0.65.0 or later. As of December 12, 2026, SynoCommunity publishes v0.64.2-12, so its current package does not satisfy the dependency. Package Center installation and upgrade still need verification on a NAS or Virtual DSM with a compatible Navidrome package. [SynoCommunity package listing](https://synocommunity.com/package/navidrome) · [DSM package architectures](https://help.synology.com/developer-guide/appendix/platarchs.html)
+
+1. In DSM Package Center, manually install the Wrapped SPK for your NAS architecture and start it. The package creates its bearer token under `/var/packages/navidrome-wrapped/var/private/ingest-token` on first start. The default ingest endpoint is `http://127.0.0.1:18080/api/v1/reports`. If that port is in use, write an available port into the package's `private/ingest-port` file and restart Wrapped. Both packages must share the NAS network namespace.
+2. Extract `navidrome-wrapped.ndp` from the SPK's `package.tgz` and copy it to the configured `Plugins.Folder` with the Navidrome account's read access. Check `/var/packages/navidrome/var/navidrome.toml` for `DataFolder` and the plugin folder. The default is `plugins` under `DataFolder`. Enable plugins and scrobble history. Rescan in Navidrome's Plugins UI, set **Ingest URL** to the local endpoint, and enter the token in the plugin settings. Grant the plugin the appropriate listeners and libraries, then enable it. Navidrome schedules an on-load refresh and the nightly run. Keep the filename and existing grants when replacing a previously installed Wrapped plugin. [SynoCommunity Navidrome paths](https://docs.synocommunity.com/packages/navidrome/#data-locations) · [Navidrome plugins](https://www.navidrome.org/docs/usage/features/plugins/)
+3. Configure an authenticating HTTPS reverse proxy with Unix socket support on the NAS. Give only its trusted worker account access to the package group for `/var/packages/navidrome-wrapped/var/run/http.sock`. The proxy must authenticate users and overwrite `Remote-User` with the exact Navidrome username. DSM sign-in alone establishes a DSM identity. An explicit mapping or a proxy account with the matching Navidrome username is required. The preview has a working Nginx example. Keep the ingest route off the public virtual host. [Preview Nginx configuration](preview/nginx.synology.conf) · [DSM Web Station Unix proxy targets](https://help.synology.com/developer-guide/resource_acquisition/web_service.html#reverse_proxy-service)
+4. On upgrades, use Package Center to stop the old service and install the new SPK. The package keeps SQLite data, the token, and the port setting in its private state directory and saves one pre-upgrade backup as `private/preupgrade.tgz` before migrating. Save a separate copy of the stopped package's private state before uninstalling or moving volumes. The uninstall scripts leave Navidrome and Wrapped state alone. Remove the Wrapped plugin or its grants separately if you want to stop further refresh attempts. [DSM package data directories](https://help.synology.com/developer-guide/integrate_dsm/fhs.html)
+
+The [preview](preview/README.md#synology-loopback-preview) exercises the socket and loopback paths with the pinned Navidrome v0.65.0 image.
 
 ## Local preview
 

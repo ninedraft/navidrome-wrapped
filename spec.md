@@ -31,6 +31,8 @@ After sign-in, Wrapped sets a host-only `Secure`, `HttpOnly`, `SameSite=Lax` coo
 
 In proxy mode, the trusted proxy manages sign-in and sign-out. Wrapped requires exactly one nonempty `Remote-User` header from that proxy. In Navidrome mode, Wrapped ignores the header. Both modes use the authenticated username to check that it maps to the requested UUID.
 
+The DSM package exposes report routes through a Unix socket. The package group controls which proxy accounts can connect. The proxy maps its authenticated identity to a Navidrome username and overwrites `Remote-User` on every forwarded request.
+
 If a supported Navidrome API exposes the stable account ID, the plugin can send it with the current username. On rename, the service updates the mapping and preserves the Wrapped UUID, report URLs, and snapshots. With username-based proxy auth, update the mapping before granting report access to a reused username. In v0.65.0, the plugin Users API identifies users by username. [Navidrome Users API](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/host/users.go)
 
 ### Report access and deletion
@@ -46,6 +48,8 @@ All API routes use the `/api/v1` prefix.
 ### Ingest
 
 The plugin sends one `application/json` request per listener and year to `POST /api/v1/reports` with its bearer token. Use the [JSON export shape](#export), replacing `listener_uuid` with a nonempty `navidrome_username` and allowing optional `cover_base64` on track and album entries. The service resolves the Wrapped UUID and applies the [snapshot validation rules](#storage) before writing.
+
+The standard plugin uses HTTPS. The DSM variant accepts HTTP or HTTPS with the literal host `127.0.0.1` or `[::1]`. The packaged manifest grants only `127.0.0.1`. IPv6 requires a matching service listener and an explicit `::1` grant. Both variants reject URL credentials and fragments, decline redirects, and send the bearer token in the request header. [Navidrome v0.65.0 plugin HTTP permissions](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#http)
 
 Set `generated_at` when collection starts. Send RFC 3339 timestamps at millisecond precision. Retry once with the same body after a transport error or `5xx` response. Leave further attempts to the next refresh.
 
@@ -265,6 +269,9 @@ Set `WRAPPED_ADDR` for the service listener (default `127.0.0.1:8080`) and `WRAP
 
 - Set `WRAPPED_AUTH_MODE=navidrome` or leave it unset for Wrapped sign-in. Set `WRAPPED_NAVIDROME_URL` to Navidrome's HTTPS base URL, including its base path if configured. The Wrapped host must trust the upstream TLS certificate. Ensure Navidrome verifies credentials on this endpoint when using externalized authentication. Keep request bodies, authentication headers, and cookies out of proxy logs.
 - Set `WRAPPED_AUTH_MODE=proxy` to use an authenticating proxy. Existing proxy deployments must set this on upgrade and can reuse their existing SQLite file. Configure the proxy to overwrite the identity header with the authenticated Navidrome username.
+- Set `WRAPPED_REPORT_SOCKET` to split listeners. `WRAPPED_ADDR` must then be a literal loopback IP and a nonzero port, and its mux registers only ingest. Report pages, sign-in, exports, and covers use the separate Unix socket. Give its parent directory mode `0750` or `0700` and reserve the socket group for trusted proxy accounts. The socket is created with mode `0660`. Use a protected parent path and remove a stale socket only after confirming the old service is stopped.
+
+The DSM 7 SPK uses proxy authentication and binds ingest to `127.0.0.1:18080` by default. It runs under a dedicated package account and keeps the SQLite file, bearer token, settings, and pre-upgrade backup under the package's private state directory. Navidrome runs as a separate native package on the same NAS network namespace. The administrator installs the bundled plugin and configures the HTTPS proxy. See the [DSM setup steps](README.md#synology-dsm-7).
 
 The WASM plugin and service binary embed Go's IANA timezone database as a fallback when system zoneinfo files are unavailable. [Go embedded timezone database](https://pkg.go.dev/time/tzdata)
 
@@ -314,4 +321,6 @@ Register extensions on each database connection as needed. [Driver extension cat
 
 `make build-service` builds `dist/navidrome-wrapped` and puts the license at `dist/LICENSE` for distribution alongside the service binary. See the [README](README.md) for the build and sqlc commands.
 
-GitHub Actions runs build, coverage, race, and lint checks on pull requests and branch or tag pushes. After CI passes on a pushed version tag (`v*`), GoReleaser publishes service archives for Linux and macOS on amd64 and arm64, `navidrome-wrapped.ndp`, and a SHA-256 checksum file covering all five artifacts. See the [release rehearsal in the README](README.md#ci-and-releases).
+`make build-synology-plugin` builds the loopback variant from the same manifest and Go sources with the `synology` tag. `make build-spk` packages it with a static Linux service binary for `x86_64` and for the arm64 platforms `armada37xx`, `rtd1296`, `rtd1619`, and `rtd1619b`. GoReleaser supplies the release version, with the Git commit count as the DSM build number. `SPK_VERSION` and `SPK_REVISION` can set those values for local builds.
+
+GitHub Actions runs build, coverage, race, lint, SPK inspection, and loopback preview checks. After CI passes on a pushed version tag (`v*`), GoReleaser publishes service archives for Linux and macOS on amd64 and arm64, `navidrome-wrapped.ndp`, both DSM SPKs, and a SHA-256 checksum file covering those artifacts. See the [release rehearsal in the README](README.md#ci-and-releases).

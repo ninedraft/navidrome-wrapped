@@ -24,6 +24,11 @@ jobs:
           cache: true
       - name: Build plugin and service
         run: make build-plugin build-service
+      - name: Build and verify DSM packages
+        run: |
+          make check-spk
+          go test -tags synology ./navidrome-plugin
+          mise exec -- goreleaser check
       - name: Test with coverage
         run: |
           go test -coverprofile=coverage.out ./...
@@ -64,6 +69,9 @@ jobs:
         env:
           NAVIDROME_VERSION: ${{ matrix.navidrome }}
         run: ./preview/compatibility.sh "$NAVIDROME_VERSION"
+      - name: Check DSM loopback ingest and report routing
+        if: matrix.navidrome == '0.65.0'
+        run: ./preview/synology.sh
 
   release:
     needs: [ci, compatibility]

@@ -19,14 +19,21 @@ mkdir "$dir/package" "$dir/plugins" "$dir/music" "$dir/restricted" "$dir/tls"
 chmod 755 "$dir/music" "$dir/restricted" "$dir/plugins" "$dir/tls"
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -o "$dir/wrapped-linux" ./cmd/navidrome-wrapped
 
-# Grant only the preview endpoint access in this copy of the package.
-unzip -p "$package" plugin.wasm > "$dir/package/plugin.wasm"
-cp LICENSE "$dir/package/"
-unzip -p "$package" manifest.json | jq --arg ip "${PREVIEW_PROXY_IP:-172.30.66.4}" \
-    '.permissions.http.requiredHosts = ["wrapped-preview.test", $ip]' > "$dir/package/manifest.json"
-go tool zip "$dir/package" > "$dir/plugins/navidrome-wrapped.ndp"
+if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
+    cp "$package" "$dir/plugins/navidrome-wrapped.ndp"
+else
+    # Grant only the preview endpoint access in this copy of the package.
+    unzip -p "$package" plugin.wasm > "$dir/package/plugin.wasm"
+    cp LICENSE "$dir/package/"
+    unzip -p "$package" manifest.json | jq --arg ip "${PREVIEW_PROXY_IP:-172.30.66.4}" \
+        '.permissions.http.requiredHosts = ["wrapped-preview.test", $ip]' > "$dir/package/manifest.json"
+    go tool zip "$dir/package" > "$dir/plugins/navidrome-wrapped.ndp"
+fi
 
 openssl rand -hex 32 > "$dir/ingest-token"
+if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
+    printf 'Authorization: Bearer %s\nContent-Type: application/json\n' "$(cat "$dir/ingest-token")" > "$dir/upload-headers"
+fi
 for user in fixture-admin listener-a listener-b listener-no-report; do
     openssl rand -hex 16 > "$dir/$user.password"
 done

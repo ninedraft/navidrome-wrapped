@@ -1,0 +1,83 @@
+#!/bin/sh
+set -eu
+umask 077
+
+var=${SYNOPKG_PKGVAR:-/var/packages/navidrome-wrapped/var}
+state=$var/private
+program=$SYNOPKG_PKGDEST/bin/navidrome-wrapped
+pidfile=$state/service.pid
+socket=$var/run/http.sock
+
+running() {
+    [ -s "$pidfile" ] || return 1
+    read -r pid < "$pidfile"
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    executable=$(readlink "/proc/$pid/exe") || return 1
+    [ "$executable" = "$(readlink -f "$program")" ]
+}
+
+start() {
+    if running; then return 0; fi
+    mkdir -p "$state" "$var/run"
+    chmod 700 "$state"
+    chmod 750 "$var/run"
+    rm -f "$socket"
+
+    token=$state/ingest-token
+    if [ ! -e "$token" ]; then
+        temporary=$(mktemp "$state/token.XXXXXX")
+        trap 'rm -f "$temporary"' EXIT
+        openssl rand -hex 32 > "$temporary"
+        mv "$temporary" "$token"
+        trap - EXIT
+    fi
+    port=18080
+    if [ -f "$state/ingest-port" ]; then
+        port=$(cat "$state/ingest-port")
+    fi
+    case "$port" in ''|0|*[!0-9]*) printf 'Set ingest-port to a TCP port from 1 to 65535.\n' >&2; return 1 ;; esac
+
+    export WRAPPED_ADDR="127.0.0.1:$port"
+    export WRAPPED_REPORT_SOCKET="$socket"
+    export WRAPPED_DB_PATH="$state/wrapped.sqlite"
+    export WRAPPED_INGEST_TOKEN_FILE="$token"
+    export WRAPPED_AUTH_MODE=proxy
+    nohup "$program" </dev/null > "$state/service.log" 2>&1 &
+    child=$!
+    printf '%s\n' "$child" > "$pidfile"
+    seconds=0
+    while [ "$seconds" -lt 30 ]; do
+        if [ -S "$socket" ] && running; then return 0; fi
+        if ! kill -0 "$child" 2>/dev/null; then break; fi
+        sleep 1
+        seconds=$((seconds + 1))
+    done
+    stop
+    printf 'Wrapped failed to start. See the private service.log.\n' >&2
+    return 1
+}
+
+stop() {
+    if running; then
+        kill "$pid" || { running && return 1; }
+        seconds=0
+        while running && [ "$seconds" -lt 30 ]; do
+            sleep 1
+            seconds=$((seconds + 1))
+        done
+        if running; then return 1; fi
+    fi
+    rm -f "$pidfile" "$socket"
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart) stop && start ;;
+    status)
+        if running; then exit 0; fi
+        if [ -e "$pidfile" ]; then exit 1; fi
+        exit 3 ;;
+    prestart|prestop) exit 0 ;;
+    *) exit 4 ;;
+esac

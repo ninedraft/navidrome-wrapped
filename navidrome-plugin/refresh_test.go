@@ -35,7 +35,7 @@ func TestResolveRefreshWindow(t *testing.T) {
 				t.Fatal(err)
 			}
 			config := pluginConfig{
-				"ingest_url":      "https://wrapped.example.com/api/v1/reports",
+				"ingest_url":      testIngestURL(),
 				"ingest_token":    "shared-token",
 				"report_timezone": "Asia/Nicosia",
 				"report_year":     tt.override,
@@ -60,7 +60,7 @@ func TestResolveRefreshSettings(t *testing.T) {
 	t.Parallel()
 
 	started := time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC)
-	const ingestURL = "https://wrapped.example.com/api/v1/reports"
+	ingestURL := testIngestURL()
 	const token = "shared-token"
 	config := pluginConfig{"ingest_url": ingestURL, "ingest_token": token}
 	settings, err := wrapped.ResolveRefresh(config.get, "on-load", started)
@@ -98,6 +98,53 @@ func TestResolveRefreshSettings(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestResolveRefreshIngestURL(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		url                string
+		standard, synology bool
+	}{
+		{"https://wrapped.example.com/api/v1/reports", true, false},
+		{"https://127.0.0.1:8080/api/v1/reports", true, true},
+		{"http://127.0.0.1:8080/api/v1/reports", false, true},
+		{"http://[::1]:8080/api/v1/reports", false, true},
+		{"http://::1/api/v1/reports", false, false},
+		{"http://[::1%25lo]:8080/api/v1/reports", false, false},
+		{"http://[::ffff:127.0.0.1]:8080/api/v1/reports", false, false},
+		{"http://localhost:8080/api/v1/reports", false, false},
+		{"http://192.168.0.2:8080/api/v1/reports", false, false},
+		{"http://wrapped.example.com/api/v1/reports", false, false},
+		{"http://user:password@127.0.0.1/api/v1/reports", false, false},
+		{"http://127.0.0.1/api/v1/reports#private", false, false},
+		{"https://127.0.0.1/api/v1/reports#", false, false},
+		{"ftp://127.0.0.1/api/v1/reports", false, false},
+	} {
+		t.Run(tt.url, func(t *testing.T) {
+			t.Parallel()
+			config := pluginConfig{"ingest_url": tt.url, "ingest_token": "fixture-token"}
+			_, err := wrapped.ResolveRefresh(config.get, "nightly", time.Now())
+			want := tt.standard
+			if wrapped.Synology {
+				want = tt.synology
+			}
+			if (err == nil) != want {
+				t.Fatalf("ingest URL accepted = %v, want %v (%v)", err == nil, want, err)
+			}
+			if err != nil && (strings.Contains(err.Error(), "password") || strings.Contains(err.Error(), "fixture-token")) {
+				t.Fatal("URL validation exposed credentials")
+			}
+		})
+	}
+}
+
+func testIngestURL() string {
+	if wrapped.Synology {
+		return "http://127.0.0.1:8080/api/v1/reports"
+	}
+	return "https://wrapped.example.com/api/v1/reports"
 }
 
 type pluginConfig map[string]string

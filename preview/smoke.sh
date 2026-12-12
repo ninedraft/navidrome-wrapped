@@ -10,7 +10,11 @@ base="https://$host:$port"
 ingest=https://wrapped-preview.test:18443/api/v1/reports
 umask 077
 
-compose() { docker compose -f preview/compose.yaml "$@"; }
+export COMPOSE_FILE="${COMPOSE_FILE:-preview/compose.yaml}"
+compose() { docker compose "$@"; }
+if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
+    ingest=http://127.0.0.1:8080/api/v1/reports
+fi
 query_reports() { compose exec -T wrapped sqlite3 -readonly /state/wrapped.sqlite "$1"; }
 admin() { curl -fsS -H "@$dir/admin-header" -H 'Content-Type: application/json' "$@"; }
 subsonic() {
@@ -210,6 +214,85 @@ check_reports() {
     printf '%s mode passed report discovery, year selection, empty state, and ownership checks.\n' "$mode"
 }
 
+snapshot_versions() {
+    query_reports 'SELECT listener_uuid, year, generated_at_unix FROM reports
+        WHERE year IN (2024, 2025) ORDER BY listener_uuid, year;'
+}
+wait_for_log() {
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        compose logs --no-color navidrome > "$dir/navidrome.log"
+        count=$(grep -Fc "$1" "$dir/navidrome.log" || :)
+        if [ "$count" -ge "$2" ]; then return 0; fi
+        sleep 1
+    done
+    printf 'Missing Navidrome log message: %s\n' "$1" >&2
+    return 1
+}
+check_redaction() {
+    compose logs --no-color > "$dir/security.log"
+    for secret in "$dir/ingest-token" "$dir/"*.password; do
+        if grep -Fqf "$secret" "$dir/security.log"; then
+            printf 'Fixture secret appeared in container logs.\n' >&2
+            exit 1
+        fi
+    done
+}
+
+if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
+    mode=proxy
+    host=wrapped-proxy-preview.test
+    base="https://$host:$port"
+    check_reports
+
+    local_expect() {
+        want=$1
+        url=$2
+        shift 2
+        got=$(compose exec -T navidrome curl -sS --max-time 25 -o /dev/null -w '%{http_code}' "$@" "$url")
+        if [ "$got" != "$want" ]; then
+            printf '%s expected HTTP %s, got %s\n' "$url" "$want" "$got" >&2
+            exit 1
+        fi
+    }
+
+    report_path="/api/v1/reports/$(listener_id listener-a)/2025/report.json"
+    as_user listener-a https -f "$base$report_path" > "$dir/report-before.json"
+    jq 'del(.listener_uuid) | .navidrome_username = "listener-a"' "$dir/report-before.json" > "$dir/replay.json"
+    printf 'Authorization: Bearer %s\n' "$(cat "$dir/ingest-token")" > "$dir/ingest-header"
+    local_expect 204 "$ingest" -H @/wrapped-upload-headers --data-binary @- < "$dir/replay.json"
+    local_expect 401 "$ingest" --data '{}'
+    local_expect 401 "$ingest" -H 'Authorization: Bearer incorrect' --data '{}'
+    { dd if=/dev/zero bs=1048576 count=8 2>/dev/null; printf x; } |
+        local_expect 413 "$ingest" -H @/wrapped-upload-headers --data-binary @-
+    expect 404 /api/v1/reports -H "@$dir/ingest-header" --data '{}'
+    for path in / /logout "/wrapped/$(listener_id listener-a)/2025" "$report_path"; do
+        local_expect 404 "http://127.0.0.1:8080$path" -H 'Remote-User: listener-a'
+    done
+    if compose exec -T -u 65534 proxy test -x /report; then
+        printf 'The report socket directory is reachable by an unrelated account.\n' >&2
+        exit 1
+    fi
+    status=0
+    compose exec -T navidrome curl -s --connect-timeout 2 -o /dev/null "http://${PREVIEW_PROXY_IP}:8080/" || status=$?
+    test "$status" = 7
+
+    before=$(snapshot_versions)
+    set_plugin false 2025
+    set_plugin true 2025 http://127.0.0.1:8081/preview/redirect
+    wait_for_log 'ingest returned HTTP 307' 2
+    set_plugin false 2025
+    set_plugin true 2025 http://wrapped-proxy-preview.test:18443/api/v1/reports
+    wait_for_log 'ingest_url must use HTTP or HTTPS with 127.0.0.1 or [::1]' 1
+    test "$(snapshot_versions)" = "$before"
+
+    compose restart wrapped
+    as_user listener-a https -f --retry 5 --retry-all-errors --max-time 5 "$base$report_path" > "$dir/report-after.json"
+    cmp "$dir/report-before.json" "$dir/report-after.json"
+    check_redaction
+    printf 'Loopback upload, limits, HTTPS ownership, redirects, restart persistence and redaction passed.\n'
+    exit 0
+fi
+
 mode=navidrome
 https -f "$base/" -H 'Remote-User: listener-a' > "$dir/sign-in.html"
 grep -q 'autocomplete="current-password"' "$dir/sign-in.html"
@@ -289,33 +372,15 @@ https -f --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$base/"
 expect 401 "/api/v1/reports/$(listener_id listener-b)/2025/report.json" -b "$dir/listener-b.cookies"
 printf 'A session issued before the service restart returned 401.\n'
 
-snapshot_versions() {
-    query_reports 'SELECT listener_uuid, year, generated_at_unix FROM reports
-        WHERE year IN (2024, 2025) ORDER BY listener_uuid, year;'
-}
-wait_for_log() {
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        compose logs --no-color navidrome > "$dir/navidrome.log"
-        matches=$(grep -F "$1" "$dir/navidrome.log" || :)
-        if [ "$(printf '%s\n' "$matches" | grep -Fc '(2025)')" -eq 2 ]; then
-            printf '%s\n' "$matches"
-            return 0
-        fi
-        sleep 1
-    done
-    printf 'Missing Navidrome log message: %s\n' "$1" >&2
-    return 1
-}
-
 set_plugin false 2025
 before=$(snapshot_versions)
 set_plugin true 2025 https://wrapped-preview.test:18443/preview/redirect
-wait_for_log 'ingest returned HTTP 307'
+wait_for_log 'ingest returned HTTP 307' 2
 test "$(snapshot_versions)" = "$before"
 
 set_plugin false 2025
 set_plugin true 2025 https://wrapped-preview.test:18443/preview/unavailable
-wait_for_log 'ingest returned HTTP 503'
+wait_for_log 'ingest returned HTTP 503' 2
 test "$(compose logs --no-color proxy | grep -c 'POST /preview/unavailable HTTP/1.1" 503')" -eq 4
 test "$(snapshot_versions)" = "$before"
 
@@ -328,18 +393,12 @@ if [ -n "${PREVIEW_ORIGINAL_PACKAGE:-}" ]; then
     curl -fsS --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$nav/"
     set_plugin false 2025
     set_plugin true 2025
-    wait_for_log 'HTTP transport failed on retry'
+    wait_for_log 'HTTP transport failed on retry' 2
     test "$(snapshot_versions)" = "$before"
 else
     set_plugin false 2025
     set_plugin true 2025
 fi
 
-compose logs --no-color > "$dir/security.log"
-for secret in "$dir/ingest-token" "$dir/"*.password; do
-    if grep -Fqf "$secret" "$dir/security.log"; then
-        printf 'Fixture secret appeared in container logs.\n' >&2
-        exit 1
-    fi
-done
+check_redaction
 printf 'Redirect, retry and transport failures preserved existing reports. Fixture passwords and bearer were absent from logs.\n'

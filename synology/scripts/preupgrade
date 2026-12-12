@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+umask 077
+
+# DSM stops the old service before invoking this script.
+state=${SYNOPKG_PKGVAR:-/var/packages/navidrome-wrapped/var}/private
+[ -f "$state/wrapped.sqlite" ] || exit 0
+set -- wrapped.sqlite
+for name in wrapped.sqlite-wal ingest-token ingest-port; do
+    if [ -f "$state/$name" ]; then set -- "$@" "$name"; fi
+done
+temporary=$(mktemp "$state/backup.XXXXXX")
+trap 'rm -f "$temporary"' EXIT
+tar -czf "$temporary" -C "$state" "$@"
+mv "$temporary" "$state/preupgrade.tgz"

@@ -4,6 +4,7 @@ dist: dist/goreleaser
 before:
   hooks:
     - make build-plugin
+    - make build-spk SPK_VERSION={{ .Version }}
 
 builds:
   - main: ./cmd/navidrome-wrapped
@@ -20,7 +21,9 @@ builds:
 release:
   extra_files:
     - glob: dist/navidrome-wrapped.ndp
+    - glob: dist/synology/navidrome-wrapped-dsm7-*.spk
 
 checksum:
   extra_files:
     - glob: dist/navidrome-wrapped.ndp
+    - glob: dist/synology/navidrome-wrapped-dsm7-*.spk

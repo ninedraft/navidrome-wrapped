@@ -1,0 +1,29 @@
+services:
+  navidrome:
+    ports: !reset []
+    networks: !reset {}
+    network_mode: service:proxy
+    volumes:
+      - ${PREVIEW_DIR:-../dist/preview-repro}/upload-headers:/wrapped-upload-headers:ro
+
+  proxy:
+    depends_on: !reset []
+    ports:
+      - "127.0.0.1:${PREVIEW_NAVIDROME_PORT:-14533}:4533"
+    volumes:
+      - ./nginx.synology.conf:/etc/nginx/conf.d/default.conf:ro
+      - report-socket:/report:ro
+
+  wrapped:
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - chgrp 101 /report && chmod 2750 /report && rm -f /report/http.sock && exec /preview/wrapped-linux
+    environment:
+      WRAPPED_AUTH_MODE: proxy
+      WRAPPED_REPORT_SOCKET: /report/http.sock
+    volumes:
+      - report-socket:/report
+
+volumes:
+  report-socket:

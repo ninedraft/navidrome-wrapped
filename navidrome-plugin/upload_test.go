@@ -18,7 +18,7 @@ import (
 func TestUploadSnapshot(t *testing.T) {
 	t.Parallel()
 
-	const endpoint = "https://wrapped.example.com/api/v1/reports"
+	endpoint := testIngestURL()
 	const token = "test-token"
 	started := time.Date(2026, time.December, 5, 6, 0, 0, 123456789, time.FixedZone("test", 7200))
 	settings, err := wrapped.ResolveRefresh(func(key string) (string, bool) {
@@ -97,7 +97,7 @@ func TestUploadSnapshotCoverBudget(t *testing.T) {
 	)
 	started := time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC)
 	settings, err := wrapped.ResolveRefresh(func(key string) (string, bool) {
-		values := map[string]string{"ingest_url": "https://wrapped.example.com/api/v1/reports", "ingest_token": "test-token"}
+		values := map[string]string{"ingest_url": testIngestURL(), "ingest_token": "test-token"}
 		value, ok := values[key]
 		return value, ok
 	}, "nightly", started)

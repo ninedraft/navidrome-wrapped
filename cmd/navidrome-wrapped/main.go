@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 	_ "time/tzdata" // Minimal service images may lack system zoneinfo files.
@@ -45,6 +48,25 @@ func run() (int, error) {
 	if err != nil {
 		return statusBadConfiguration, err
 	}
+	addr := cmp.Or(os.Getenv("WRAPPED_ADDR"), "127.0.0.1:8080")
+	socket := os.Getenv("WRAPPED_REPORT_SOCKET")
+	if socket != "" {
+		bind, err := netip.ParseAddrPort(addr)
+		if err != nil || !bind.Addr().IsLoopback() || bind.Addr().Zone() != "" || bind.Port() == 0 {
+			return statusBadConfiguration, errors.New("WRAPPED_ADDR must use a literal loopback IP and port when WRAPPED_REPORT_SOCKET is set")
+		}
+		if !filepath.IsAbs(socket) {
+			return statusBadConfiguration, errors.New("WRAPPED_REPORT_SOCKET must be an absolute path")
+		}
+		dir := filepath.Dir(socket)
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return statusBadConfiguration, fmt.Errorf("inspect report socket directory: %w", err)
+		}
+		if !info.IsDir() || info.Mode().Perm()&0o027 != 0 {
+			return statusBadConfiguration, errors.New("report socket directory must deny group writes and all access to other users")
+		}
+	}
 
 	pool, err := storage.Open(path)
 	if err != nil {
@@ -70,38 +92,87 @@ func run() (int, error) {
 		}
 	}()
 
-	mux := http.NewServeMux()
-	ingest.Register(mux, pool, token, time.Now)
-	identity.Register(mux)
-	reports.Register(mux, pool, queries, identity)
+	ingestMux := http.NewServeMux()
+	ingest.Register(ingestMux, pool, token, time.Now)
+	reportMux := ingestMux
+	if socket != "" {
+		reportMux = http.NewServeMux()
+	}
+	identity.Register(reportMux)
+	reports.Register(reportMux, pool, queries, identity)
 	stopCleanup := identity.Start(ctx)
 	defer stopCleanup()
-	server := http.Server{
-		Addr:              cmp.Or(os.Getenv("WRAPPED_ADDR"), "127.0.0.1:8080"),
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       20 * time.Second,
+
+	tcp, err := net.Listen("tcp", addr)
+	if err != nil {
+		return 1, fmt.Errorf("listen on %s: %w", addr, err)
 	}
-	shutdown := make(chan error, 1)
-	stopShutdown := context.AfterFunc(ctx, func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			_ = server.Close()
-			shutdown <- fmt.Errorf("shut down HTTP server: %w", err)
-			return
+	defer func() { _ = tcp.Close() }()
+	listeners := map[net.Listener]http.Handler{tcp: ingestMux}
+	if socket != "" {
+		unix, err := net.Listen("unix", socket)
+		if err != nil {
+			return 1, fmt.Errorf("listen on report socket: %w", err)
 		}
-		shutdown <- nil
-	})
-	defer stopShutdown()
-	if err := server.ListenAndServe(); errors.Is(err, http.ErrServerClosed) {
-		if err := <-shutdown; err != nil {
-			return 1, err
+		defer func() { _ = unix.Close() }()
+		if err := os.Chmod(socket, 0o660); err != nil {
+			return 1, fmt.Errorf("restrict report socket: %w", err)
 		}
-	} else if err != nil {
-		return 1, fmt.Errorf("serve HTTP on %s: %w", server.Addr, err)
+		listeners[unix] = reportMux
+	}
+	if err := serve(ctx, listeners); err != nil {
+		return 1, err
 	}
 	return 0, nil
+}
+
+func serve(ctx context.Context, listeners map[net.Listener]http.Handler) error {
+	servers := make([]*http.Server, 0, len(listeners))
+	done := make(chan error, len(listeners))
+	for listener, handler := range listeners {
+		server := &http.Server{
+			Handler:           handler,
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       20 * time.Second,
+		}
+		servers = append(servers, server)
+		go func() {
+			err := server.Serve(listener)
+			if errors.Is(err, http.ErrServerClosed) {
+				done <- nil
+			} else {
+				done <- fmt.Errorf("serve HTTP on %s: %w", listener.Addr(), err)
+			}
+		}()
+	}
+
+	var result error
+	remaining := len(servers)
+	select {
+	case <-ctx.Done():
+	case result = <-done:
+		remaining--
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	stopped := make(chan error, len(servers))
+	for _, server := range servers {
+		go func() {
+			err := server.Shutdown(shutdownCtx)
+			if err != nil {
+				_ = server.Close()
+				err = fmt.Errorf("shut down HTTP server: %w", err)
+			}
+			stopped <- err
+		}()
+	}
+	for range servers {
+		result = errors.Join(result, <-stopped)
+	}
+	for range remaining {
+		result = errors.Join(result, <-done)
+	}
+	return result
 }
 
 func main() {
