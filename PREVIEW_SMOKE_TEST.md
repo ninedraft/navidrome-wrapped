@@ -1,5 +1,8 @@
 # Navidrome v0.65.0 preview smoke test
 
+The [reproducible preview setup](preview/README.md) runs the two-listener
+access and ingest checks below with fresh fixture credentials and certificates.
+
 ## Setup verified on 2026-12-11
 
 The isolated OrbStack preview runs Navidrome v0.65.0 (`b2debbb3`), Nginx

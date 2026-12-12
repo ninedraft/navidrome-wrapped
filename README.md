@@ -11,6 +11,10 @@ With Go 1.27.5 and Make installed, run these from the repository root.
 | `make build-plugin` | Installable plugin at `dist/navidrome-wrapped.ndp` with `LICENSE` inside |
 | `make build-service` | Service binary at `dist/navidrome-wrapped` with `dist/LICENSE` to distribute alongside it |
 
+## Local preview
+
+Run the [isolated Navidrome v0.65.0 preview](preview/README.md) to generate fixture reports and verify proxy access and ingest limits.
+
 ## Generate database code
 
 Install the pinned sqlc version with `mise install --locked`. The lockfile covers Linux and macOS on x64 and arm64.
