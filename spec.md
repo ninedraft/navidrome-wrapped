@@ -268,6 +268,6 @@ Register extensions on each database connection as needed. [Driver extension cat
 
 ## Build
 
-`make build-plugin` builds `dist/navidrome-wrapped.ndp` using `go tool zip` from `github.com/ninedraft/stdcmd/archive/zip`. The plugin registers the schedule, resolves settings and the report window on each refresh, and logs the selected year.
+`make build-plugin` builds `dist/navidrome-wrapped.ndp` using `go tool zip` from `github.com/ninedraft/stdcmd/archive/zip` and includes `LICENSE` in the archive. The plugin registers the schedule, resolves settings and the report window on each refresh, and logs the selected year.
 
-`make build-service` builds `dist/navidrome-wrapped`. See the [README](README.md) for the build and sqlc commands.
+`make build-service` builds `dist/navidrome-wrapped` and puts the license at `dist/LICENSE` for distribution alongside the service binary. See the [README](README.md) for the build and sqlc commands.
