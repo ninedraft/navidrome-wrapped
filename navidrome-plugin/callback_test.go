@@ -9,6 +9,8 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -71,7 +73,11 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 		ToTimestamp:   new(until.Unix() - 1),
 	}
 	plays := []host.ScrobbleRef{{MediaFileID: "track", SubmissionTime: until.Unix() - 1}}
-	song := []types.SongRef{{ID: "track"}}
+	missing := host.ScrobbleRef{MediaFileID: "missing", SubmissionTime: until.Unix() - 1}
+	songs := []types.SongRef{{ID: "track"}, {ID: "missing"}}
+	track := &types.Track{ID: "track", Title: "Last November play", AlbumID: "album", Album: "Album"}
+	next := bounds
+	next.Offset = 1
 	var cover bytes.Buffer
 	if err := png.Encode(&cover, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
 		t.Fatal(err)
@@ -89,16 +95,24 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=al-album&size=512&u=bob").
 		Return("image/png", []byte("invalid cover"), nil).Once()
 	for _, user := range users {
-		host.ScrobbleRetrieverMock.On("GetScrobbles", user.UserName, bounds).Return(plays, nil, nil).Once()
-		host.MatcherMock.On("MatchSongs", song, host.MatchOptions{Username: user.UserName}).
-			Return([]*types.Track{{ID: "track", Title: "Last November play", AlbumID: "album", Album: "Album"}}, nil).Once()
+		host.ScrobbleRetrieverMock.On("GetScrobbles", user.UserName, bounds).Return(plays, &next, nil).Once()
+		host.ScrobbleRetrieverMock.On("GetScrobbles", user.UserName, next).Return(append(plays, missing), nil, nil).Once()
+		host.MatcherMock.On("MatchSongs", songs, host.MatchOptions{Username: user.UserName}).
+			Return([]*types.Track{track, nil}, nil).Once()
 	}
-	next := bounds
-	next.Offset = 1
 	host.ScrobbleRetrieverMock.On("GetScrobbles", "alice", bounds).Return(plays, &next, nil).Once()
 	host.ScrobbleRetrieverMock.On("GetScrobbles", "alice", next).Return(nil, nil, errors.New("page failed with token test-token")).Once()
-	host.ScrobbleRetrieverMock.On("GetScrobbles", "bob", bounds).Return(plays, nil, nil).Once()
-	host.MatcherMock.On("MatchSongs", song, host.MatchOptions{Username: "bob"}).
+	longPage := []host.ScrobbleRef{plays[0], missing}
+	longBatch := slices.Clone(songs)
+	for i := range 99 {
+		id := strconv.Itoa(i)
+		longPage = append(longPage, host.ScrobbleRef{MediaFileID: id, SubmissionTime: until.Unix() - 1})
+		longBatch = append(longBatch, types.SongRef{ID: id})
+	}
+	host.ScrobbleRetrieverMock.On("GetScrobbles", "bob", bounds).Return(longPage, nil, nil).Once()
+	host.MatcherMock.On("MatchSongs", longBatch[:100], host.MatchOptions{Username: "bob"}).
+		Return(make([]*types.Track, 100), nil).Once()
+	host.MatcherMock.On("MatchSongs", longBatch[100:], host.MatchOptions{Username: "bob"}).
 		Return(nil, errors.New("lookup failed with token test-token")).Once()
 	host.ScrobbleRetrieverMock.On("GetScrobbles", "rejected", bounds).Return(nil, nil, nil).Once()
 	host.ScrobbleRetrieverMock.On("GetScrobbles", "empty", bounds).Return(nil, nil, nil).Once()
@@ -159,6 +173,9 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	page := get("/wrapped/"+aliceID+"/2025", "alice", http.StatusOK).Body.Bytes()
 	for i, mimeType := range []string{"image/jpeg", "image/png"} {
 		entry := rankings[i]
+		if entry.Plays != 2 {
+			t.Errorf("%s ranking has %d plays, want 2", entry.Kind, entry.Plays)
+		}
 		if len(entry.CoverBlobID) == 0 {
 			t.Fatalf("%s cover was not stored", entry.Kind)
 		}
@@ -173,7 +190,10 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 		get(path, "bob", http.StatusNotFound)
 	}
 	for _, report := range [][]byte{alice, bob} {
-		if !bytes.Contains(report, []byte(`"total_plays":1`)) || !bytes.Contains(report, []byte("Last November play")) {
+		if !bytes.Contains(report, []byte(`"total_plays":3`)) ||
+			!bytes.Contains(report, []byte(`"unresolved_plays":1`)) ||
+			!bytes.Contains(report, []byte(`"unique_tracks":2`)) ||
+			!bytes.Contains(report, []byte("Last November play")) {
 			t.Fatalf("unexpected listening report: %s", report)
 		}
 	}

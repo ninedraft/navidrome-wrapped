@@ -112,3 +112,21 @@ After opt-out, both HTML reports and both JSON downloads returned HTTP 200
 for Listener A through the trusted HTTPS proxy. Each JSON download matched
 its pre-opt-out copy byte for byte. SQLite's quick check returned `ok`.
 The preview remains enabled for Listener B with the year override cleared.
+
+## Matcher batching measured on 2026-12-12
+
+A separate Navidrome v0.65.0 (`b2debbb3`) preview on OrbStack (arm64)
+used one listener with 5,000 distinct, resolvable media file IDs and one
+2025 scrobble per ID. The fixture was seeded into a copy of the preview
+database before starting Navidrome. Both plugin builds were packaged with
+`make build-plugin` and measured using Navidrome's on-load callback duration
+log. The durations include history retrieval, matching, and upload.
+
+| Matcher request size | Host calls for 5,000 IDs | Callback durations | Median |
+| --- | ---: | --- | ---: |
+| 1 ID | 5,000 | 3.93 s, 3.97 s, 3.93 s | 3.93 s |
+| Up to 100 IDs | 50 | 1.08 s, 1.05 s, 1.07 s | 1.07 s |
+
+All six uploads returned HTTP 204. The exports from the two builds matched
+after removing the generation timestamp, including the rankings, 5,000
+total plays, 5,000 unique tracks, and zero unresolved plays.

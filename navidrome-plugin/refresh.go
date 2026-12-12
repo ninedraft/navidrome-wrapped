@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 )
 
 const onLoadScheduleID = "on-load"
+const matcherBatchSize = 100
 
 type refreshSettings struct {
 	IngestURL   string
@@ -53,19 +55,26 @@ func resolveTracks(match func([]types.SongRef, host.MatchOptions) ([]*types.Trac
 		return nil, errors.New("resolve scrobbled tracks: missing listener username")
 	}
 	tracks := make(map[string]*types.Track)
+	var songs []types.SongRef
 	for _, scrobble := range scrobbles {
 		id := scrobble.MediaFileID
 		if _, seen := tracks[id]; seen {
 			continue
 		}
-		matches, err := match([]types.SongRef{{ID: id}}, host.MatchOptions{Username: username})
+		tracks[id] = nil
+		songs = append(songs, types.SongRef{ID: id})
+	}
+	for batch := range slices.Chunk(songs, matcherBatchSize) {
+		matches, err := match(batch, host.MatchOptions{Username: username})
 		if err != nil {
-			return nil, fmt.Errorf("resolve media file %q for %q: %w", id, username, err)
+			return nil, fmt.Errorf("resolve media file batch starting at %q for %q: %w", batch[0].ID, username, err)
 		}
-		if len(matches) != 1 {
-			return nil, fmt.Errorf("resolve media file %q for %q: expected one Matcher result, got %d", id, username, len(matches))
+		if len(matches) != len(batch) {
+			return nil, fmt.Errorf("resolve media file batch starting at %q for %q: expected %d Matcher results, got %d", batch[0].ID, username, len(batch), len(matches))
 		}
-		tracks[id] = matches[0]
+		for i, song := range batch {
+			tracks[song.ID] = matches[i]
+		}
 	}
 	return tracks, nil
 }
