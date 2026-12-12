@@ -4,7 +4,7 @@ Yearly listening reports for Navidrome v0.65.0. See the [project specification](
 
 ## Build
 
-With Go 1.27.4 and Make installed, run these from the repository root.
+With Go 1.27.5 and Make installed, run these from the repository root.
 
 | Command | Output |
 | --- | --- |

@@ -239,7 +239,7 @@ For `wrapped.example.com`, configure the HTTPS proxy as follows.
 
 ## Dependencies
 
-- Go 1.27.4, as declared in `go.mod`.
+- Go 1.27.5 or later, as declared in `go.mod`.
 - The plugin uses `github.com/navidrome/navidrome/plugins/pdk/go`, pinned to the Navidrome v0.65.0 revision.
 - The web service uses `net/http` and `html/template` for pages, `encoding/json/v2` and `encoding/csv` for exports, and `crypto/sha256` for cover IDs.
 - Storage uses `database/sql` with `github.com/ncruces/go-sqlite3` v0.39.0. The driver bundles a Wasm build of SQLite translated to Go.

@@ -4,7 +4,7 @@
 
 - `navidrome-plugin/` contains the Go WASM plugin. `main.go` registers lifecycle and scheduler callbacks, and `manifest.json` declares Navidrome permissions.
 - `spec.md` defines the Navidrome v0.65.0 target, report format, SQLite schema, and planned web service. Check it before changing collection, storage, or API behavior.
-- The root `go.mod` pins Go 1.27.4 and the Navidrome PDK. The `Makefile` writes the installable plugin to the ignored `dist/` directory.
+- The root `go.mod` requires Go 1.27.5 and pins the Navidrome PDK. The `Makefile` writes the installable plugin to the ignored `dist/` directory.
 
 ## Build and Development
 

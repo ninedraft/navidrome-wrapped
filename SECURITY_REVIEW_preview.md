@@ -10,7 +10,7 @@ The service relies on the proxy to establish listener identity. Local tests pass
 | --- | --- | --- | --- |
 | WR-1 | High if the boundary is misconfigured | High | The isolated preview enforces the proxy identity boundary. Other deployments depend on their proxy and network settings. |
 | WR-2 | Low | High | Ingest rejects generation times more than five minutes ahead of the service clock. The preview audit found no affected snapshots. |
-| WR-3 | Low | High for the affected code path | Authenticated ingest uses the affected media-type parser in Go 1.27.4. |
+| WR-3 | Low | High for the affected code path | The service and WASI plugin were rebuilt with Go 1.27.5. GO-2026-7037 was absent from both rescans. |
 | WR-4 | Low if the proxy streams uploads without deadlines | High for the backend configuration | The backend bounds upload size and header read time. It relies on deployment controls to bound body read time. |
 
 ### WR-1. Report identity depends on proxy isolation
@@ -37,11 +37,22 @@ Ingest now returns `400` before writing when `generated_at` is more than five mi
 
 A read-only audit of a verified copy of the active preview SQLite database and WAL on December 12, 2026 at 09:02:44 UTC found three snapshots and zero above the five-minute limit. The latest stored generation was `2026-12-12T04:00:00.057Z`.
 
-### WR-3. Media-type parsing uses an affected Go standard library version
+### WR-3. Media-type parsing used an affected Go standard library version
 
 The ingest handler calls `mime.ParseMediaType` on the request `Content-Type` after checking the bearer token. The Go 1.27.4 parser allocates maps for continuation parameters in the path addressed by GO-2026-7037. The scanner classifies the advisory as an imported-package result because the advisory’s listed symbols cover HTTP, multipart, and proxy callers. Source inspection confirms the service calls the parser directly. The token requirement and HTTP header limit constrain exposure. See [ingest request validation](internal/ingest/http.go#L21) and the [Go advisory](https://vuln.go.dev/ID/GO-2026-7037.json).
 
-Update the Go pin to 1.27.5 or later, rebuild the release artifacts, and rerun the scans.
+Commit `e02c90b` raised the minimum Go version to 1.27.5, which includes the media-type parser fix. [Go advisory](https://pkg.go.dev/vuln/GO-2026-7037) · [Go 1.27.5 release history](https://go.dev/doc/devel/release#go1.27.minor)
+
+On December 12, 2026, `make build-service build-plugin` rebuilt `dist/navidrome-wrapped` and `dist/navidrome-wrapped.ndp` with `go1.27.5 darwin/arm64`. `go version -m` confirmed Go 1.27.5 for the service. `unzip -t` verified the plugin archive, and Node.js compiled the extracted module and confirmed Go 1.27.5 in its WebAssembly `producers` section. `go test ./...` and `mise exec -- golangci-lint run ./...` passed with `golangci-lint 2.16.0` and `mise 2026.12.6`.
+
+Both source scans used `govulncheck v1.7.0` with `https://vuln.go.dev` at database revision `2026-12-11 21:51:05 UTC` and the Go 1.27.5 standard library.
+
+| Command | Result |
+| --- | --- |
+| `govulncheck -show verbose ./...` | Exit 0. No findings across nine root packages on `darwin/arm64`. |
+| `GOOS=wasip1 GOARCH=wasm govulncheck -show verbose ./navidrome-plugin` | Exit 0. No findings for the WASI plugin. |
+
+GO-2026-7037 and all other baseline advisories were absent from both scans. The verification covered the local rebuilds. The running preview's artifact versions were outside this check.
 
 ### WR-4. Body read time depends on proxy configuration
 
@@ -59,7 +70,7 @@ Configure a request-body deadline at the proxy or set a backend read timeout tha
 | Plugin scope | The callback enumerates assigned listeners and uses each listener for scrobble retrieval, Matcher, and cover calls. The manifest declares user and library access. Navidrome applies the configured user and library grants. The plugin requires HTTPS and disables redirects. With `requiredHosts` omitted, the manifest permits public addresses without pinning a specific host. A private deployment needs an explicit hostname and IP or CIDR grant. [Callback](navidrome-plugin/main.go#L39) · [Upload](navidrome-plugin/upload.go#L51) · [Manifest](navidrome-plugin/manifest.json#L32) · [Navidrome v0.65.0 plugin API](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md) |
 | Credentials | The service compares token hashes in constant time and emits a generic authentication error. The plugin retry test puts a sentinel token in mock host errors and response bodies and checks that the returned error excludes it. The callback logs the sanitized error. [Service check](internal/ingest/http.go#L18) · [Plugin test](navidrome-plugin/upload_test.go#L54) |
 
-## Tooling and advisory triage
+## Baseline tooling and advisory triage
 
 Go `go1.27.4 darwin/arm64`, `govulncheck v1.7.0` with the Go vulnerability database updated at `2026-12-10 21:46:02 UTC`, and `golangci-lint 2.16.0` via `mise 2026.12.0`.
 
