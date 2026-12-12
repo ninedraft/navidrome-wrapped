@@ -118,6 +118,25 @@
     .rank-bar { display: block; height: .22rem; margin-block-start: .22rem; border-radius: 1rem; background: #3c4656; overflow: hidden }
     .rank-bar::before { content: ""; display: block; width: var(--fill); height: 100%; background: var(--blue) }
     .rank-pages { display: flex; flex-direction: column; gap: .55rem; flex: 1 }
+    #tracks .rank-pages { flex: none }
+    .cover-pile {
+      flex: 1; min-height: 0; container-type: size; isolation: isolate;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .cover-pile:not(:has(.art + .art)) { display: none }
+    .cover-pile .art {
+      --cover-size: min(25cqw, 74cqh, 8rem);
+      flex: none; width: var(--cover-size); border-radius: .2rem; box-shadow: 0 .45rem .9rem #0008;
+    }
+    .cover-pile .art + .art { margin-inline-start: calc(-.37 * var(--cover-size)) }
+    .cover-pile .art:first-child { transform: translateY(4%) rotate(-14deg) }
+    .cover-pile .art:nth-child(2) { z-index: 1; transform: translateY(-4%) rotate(-7deg) }
+    .cover-pile .art:nth-child(3) { z-index: 2; transform: translateY(4%) rotate(5deg) }
+    .cover-pile .art:nth-child(4) { z-index: 1; transform: translateY(-5%) rotate(11deg) }
+    .cover-pile .art:nth-child(5) { transform: translateY(5%) rotate(16deg) }
+    @container (height < 3rem) {
+      .cover-pile .art { display: none }
+    }
     .page-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; color: var(--muted); font-size: .85rem }
     .page-controls > span { margin-inline-end: .25rem; font-variant-numeric: tabular-nums }
     .action, .page-controls button {
@@ -169,6 +188,7 @@
     @media (max-width: 35rem) {
       .slide { min-height: min(calc(100vw + .5rem), 36rem); padding-inline: 1rem }
       .deck[data-ready] .slide[inert] { contain: size }
+      #tracks:not([inert]):has(.cover-pile .art + .art) { min-height: min(39.5rem, 100vw + 17rem, 100svh - 13rem) }
       .sections a { display: grid; align-items: center; min-height: 2.75rem; padding-inline: .5rem; font-size: .83rem }
       .action, .page-controls button { min-height: 2.75rem }
       .months { grid-template-columns: minmax(0, 1fr); gap: .15rem }
@@ -290,6 +310,14 @@
           </ol>
           {{end}}
         </div>
+        {{if ge (len $.Report.TopAlbums) 2}}
+        <div class="cover-pile" aria-hidden="true">
+          {{range $index, $album := $.Report.TopAlbums}}
+            {{if ge $index 5}}{{break}}{{end}}
+            {{with $album.CoverDigest}}{{template "cover" (print $base "covers/" .)}}{{end}}
+          {{end}}
+        </div>
+        {{end}}
         {{else}}<p class="empty">No track rankings for this report.</p>{{end}}
       </section>
 
