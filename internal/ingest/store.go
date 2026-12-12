@@ -11,7 +11,30 @@ import (
 	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
 )
 
-func (upload reportUpload) save(ctx context.Context, pool *sql.DB, row db.UpsertReportParams) (err error) {
+// save persists a validated upload.
+func (upload reportUpload) save(ctx context.Context, pool *sql.DB) (err error) {
+	report := upload.Report
+	for _, entries := range [][]ranking{report.TopTracks, report.TopAlbums} {
+		for i := range entries {
+			if encoded := entries[i].CoverBase64; encoded.present {
+				entries[i].cover = normalizeCover(encoded.value)
+			}
+		}
+	}
+
+	row := db.UpsertReportParams{
+		Year:            upload.Year,
+		SchemaVersion:   upload.SchemaVersion,
+		GeneratedAtUnix: upload.GeneratedAt.UnixMilli(),
+		Timezone:        report.Timezone,
+		TotalPlays:      *report.TotalPlays,
+		UniqueTracks:    *report.UniqueTracks,
+		UnresolvedPlays: *report.UnresolvedPlays,
+	}
+	if firstPlay := report.FirstPlay.value; firstPlay != nil {
+		row.FirstPlayUnix = sql.NullInt64{Int64: firstPlay.UnixMilli(), Valid: true}
+	}
+
 	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin report transaction: %w", err)
@@ -48,18 +71,19 @@ func (upload reportUpload) save(ctx context.Context, pool *sql.DB, row db.Upsert
 	if err != nil {
 		return fmt.Errorf("clear previous report rankings: %w", err)
 	}
-	for i, plays := range upload.Report.MonthlyPlays {
+	for i, plays := range report.MonthlyPlays {
 		if err := q.InsertReportMonth(ctx, db.InsertReportMonthParams{
 			ListenerUUID: row.ListenerUUID, Year: row.Year, Month: int64(i + 1), Plays: *plays,
 		}); err != nil {
 			return fmt.Errorf("write report month %d: %w", i+1, err)
 		}
 	}
-	for _, group := range upload.Report.rankings() {
+	for _, group := range report.rankings() {
 		for i, entry := range group.entries {
 			ranking := db.InsertReportRankingParams{
 				ListenerUUID: row.ListenerUUID, Year: row.Year, Kind: group.kind, Rank: int64(i + 1),
-				Name: *entry.Name, ArtistName: entry.ArtistName.NullString, Plays: entry.Plays,
+				Name: *entry.Name, Plays: entry.Plays,
+				ArtistName: sql.NullString{String: entry.ArtistName.value, Valid: entry.ArtistName.present},
 			}
 			if cover := entry.cover; cover != nil {
 				digest := sha256.Sum256(cover.data)

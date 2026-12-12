@@ -45,12 +45,11 @@ func Register(mux *http.ServeMux, pool *sql.DB, token []byte) {
 			http.Error(w, "expected one valid report JSON object", http.StatusBadRequest)
 			return
 		}
-		row, err := upload.validate()
-		if err != nil {
+		if err := upload.validate(); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := upload.save(r.Context(), pool, row); err != nil {
+		if err := upload.save(r.Context(), pool); err != nil {
 			slog.ErrorContext(r.Context(), "save uploaded report", "error", err)
 			http.Error(w, "could not save report", http.StatusInternalServerError)
 			return

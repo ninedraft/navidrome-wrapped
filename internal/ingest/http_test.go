@@ -334,6 +334,8 @@ func TestUploadCoverReplacement(t *testing.T) {
 }
 
 func TestUploadSnapshotReplacement(t *testing.T) {
+	t.Parallel()
+
 	route, pool := newUploadRoute(t)
 	q := db.New(pool)
 	checkUpload := func(body string, status int) {
@@ -343,14 +345,15 @@ func TestUploadSnapshotReplacement(t *testing.T) {
 			t.Fatalf("got %d, want %d: %s", response.Code, status, response.Body)
 		}
 	}
-	checkUpload(validUpload, http.StatusNoContent)
+	populated := strings.Replace(validUpload, "2026-01-03T19:00:00Z", "2026-01-03T19:00:00.123Z", 1)
+	checkUpload(populated, http.StatusNoContent)
 	initial := readSnapshot(t, q, 2026)
 	id := initial.report.ListenerUUID
 	if _, err := uuid.Parse(id); err != nil || len(id) != 36 || id[14] != '4' {
 		t.Fatalf("listener UUID = %q, want UUIDv4", id)
 	}
 	if report := initial.report; report.GeneratedAtUnix != 1796097600000 || report.TotalPlays != 4 ||
-		report.UnresolvedPlays != 1 || report.FirstPlayUnix != (sql.NullInt64{Int64: 1767466800000, Valid: true}) {
+		report.UnresolvedPlays != 1 || report.FirstPlayUnix != (sql.NullInt64{Int64: 1767466800123, Valid: true}) {
 		t.Fatalf("unexpected initial report: %+v", report)
 	}
 	if len(initial.months) != 12 || initial.months[0].Plays != 4 || initial.months[11].Plays != 0 {
@@ -361,7 +364,7 @@ func TestUploadSnapshotReplacement(t *testing.T) {
 		t.Fatalf("unexpected initial rankings: %+v", r)
 	}
 
-	checkUpload(validUpload, http.StatusNoContent)
+	checkUpload(populated, http.StatusNoContent)
 	checkUpload(strings.Replace(emptyUpload, "2026-12-01T04:00:00.001Z", "2026-12-01T06:00:00+02:00", 1), http.StatusNoContent)
 	checkUpload(strings.Replace(emptyUpload, "2026-12-01T04:00:00.001Z", "2026-12-01T03:59:59.999Z", 1), http.StatusNoContent)
 	if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, initial) {
