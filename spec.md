@@ -4,14 +4,13 @@ Yearly listening reports for Navidrome v0.65.0. A Go WASM plugin builds reports.
 
 ## Collection
 
-- In the preview, the admin records opt-in through Navidrome's per-user plugin assignments. Read each assigned listener's history with `ScrobbleRetriever`. Navidrome must have scrobble history enabled. History can predate the plugin and can be incomplete. [Navidrome Users API](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#users)
+- The admin records opt-in through Navidrome's per-user plugin assignments. Read each assigned listener's history with `ScrobbleRetriever`. Navidrome must have scrobble history enabled. History can predate the plugin and can be incomplete. [Navidrome Users API](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#users)
 - Count plays from January 1 at midnight through an exclusive end. Use the earlier of December 1 at midnight and collection start rounded down to a whole second. Use the report timezone for calendar boundaries and convert the exclusive end to the retriever's inclusive Unix-second bound.
 - Resolve distinct media file IDs in batches of up to 100 with `Matcher`, scoped to the listener. Grant the plugin access to the libraries whose track metadata it should use. A successful lookup with no matching track counts as unresolved. Publish after all history pages and metadata lookups succeed, even if the scan finds zero plays. On a fetch or lookup error, including a Matcher result count that differs from the batch size, keep that listener's last snapshot and continue with the other listeners. [Navidrome Matcher API](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#matcher)
 - Refresh on plugin load and nightly at 04:00 server time. Select the current year in the report timezone by default. The first successful refresh at or after the December 1 cutoff covers the full window.
 - Disable and re-enable the plugin to refresh on demand. To regenerate a past year, set the optional `report_year` before re-enabling, then clear it after the backfill. On-load refreshes accept years from 1 through the current year in the report timezone. Nightly runs use the current year.
-- In the preview, process listeners sequentially in the scheduler callback. If it hits Navidrome's 30-second limit, unfinished listeners wait for the next refresh. [Navidrome plugin call limits](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#task)
-
-After the preview, move refreshes to Navidrome's SQLite-backed task queue. Enqueue one job per listener and year, with only the username and year in its payload. Run one worker and recheck opt-in before collecting. [Navidrome task queue](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#task)
+- The scheduler callback has 30 seconds to enqueue one job per assigned listener for the selected year. Navidrome persists jobs in SQLite with only the username and year in the payload. One worker rechecks opt-in and reads the current plugin settings before collecting. [Navidrome task queue](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#task)
+- On Navidrome v0.65.0, each job has up to 60 seconds, subject to the server's `Plugins.MaxTaskDuration` cap. The queue makes one attempt per job. Within that attempt the existing upload retries once after a transport error or HTTP 5xx. A failed job leaves the last saved snapshot available and the worker continues with the next job. [Navidrome task limits](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#task)
 
 ### Counting
 
@@ -317,7 +316,7 @@ Register extensions on each database connection as needed. [Driver extension cat
 
 ## Build
 
-`make build-plugin` builds `dist/navidrome-wrapped.ndp` using `go tool zip` from `github.com/ninedraft/stdcmd/archive/zip` and includes `LICENSE` in the archive. The plugin registers the schedule, resolves settings and the report window on each refresh, and logs the selected year.
+`make build-plugin` builds `dist/navidrome-wrapped.ndp` using `go tool zip` from `github.com/ninedraft/stdcmd/archive/zip` and includes `LICENSE` in the archive. The plugin creates the refresh queue and registers its schedules on load. The scheduler logs the selected year, and the worker resolves the report window when it starts each listener's job.
 
 `make build-service` builds `dist/navidrome-wrapped` and puts the license at `dist/LICENSE` for distribution alongside the service binary. See the [README](README.md) for the build and sqlc commands.
 

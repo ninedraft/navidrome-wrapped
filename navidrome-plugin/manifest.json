@@ -36,6 +36,11 @@
     "scheduler": {
       "reason": "Refresh yearly listening reports on load and nightly"
     },
+    "taskqueue": {
+      "reason": "Refresh each assigned listener's yearly report in a separate task",
+      "maxConcurrency": 1,
+      "maxTaskDuration": 60
+    },
     "users": {
       "reason": "Find listeners assigned to Wrapped"
     },

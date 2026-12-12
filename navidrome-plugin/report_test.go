@@ -21,7 +21,7 @@ func TestAggregateReport(t *testing.T) {
 		}
 		value, ok := values[key]
 		return value, ok
-	}, "nightly", time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC))
+	}, 2026, time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}

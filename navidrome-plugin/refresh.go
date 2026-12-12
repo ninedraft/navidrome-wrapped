@@ -79,7 +79,39 @@ func resolveTracks(match func([]types.SongRef, host.MatchOptions) ([]*types.Trac
 	return tracks, nil
 }
 
-func resolveRefresh(getConfig func(string) (string, bool), scheduleID string, started time.Time) (refreshSettings, error) {
+func reportLocation(getConfig func(string) (string, bool)) (*time.Location, error) {
+	value, _ := getConfig("report_timezone")
+	zone := cmp.Or(strings.TrimSpace(value), "UTC")
+	if zone == "Local" {
+		return nil, errors.New("report_timezone must be an IANA timezone name")
+	}
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		return nil, fmt.Errorf("load report_timezone: %w", err)
+	}
+	return location, nil
+}
+
+func selectReportYear(getConfig func(string) (string, bool), scheduleID string, now time.Time) (int, error) {
+	location, err := reportLocation(getConfig)
+	if err != nil {
+		return 0, err
+	}
+	year := now.In(location).Year()
+	if scheduleID == onLoadScheduleID {
+		value, _ := getConfig("report_year")
+		if override := strings.TrimSpace(value); override != "" {
+			parsed, err := strconv.Atoi(override)
+			if err != nil || parsed < 1 || parsed > year {
+				return 0, fmt.Errorf("report_year must be an integer between 1 and %d", year)
+			}
+			year = parsed
+		}
+	}
+	return year, nil
+}
+
+func resolveRefresh(getConfig func(string) (string, bool), year int, started time.Time) (refreshSettings, error) {
 	config := func(key string) string {
 		value, _ := getConfig(key)
 		return strings.TrimSpace(value)
@@ -103,24 +135,12 @@ func resolveRefresh(getConfig func(string) (string, bool), scheduleID string, st
 		return refreshSettings{}, errors.New("ingest_token must contain a nonempty single-line token")
 	}
 
-	zone := cmp.Or(config("report_timezone"), "UTC")
-	if zone == "Local" {
-		return refreshSettings{}, errors.New("report_timezone must be an IANA timezone name")
-	}
-	location, err := time.LoadLocation(zone)
+	location, err := reportLocation(getConfig)
 	if err != nil {
-		return refreshSettings{}, fmt.Errorf("load report_timezone: %w", err)
+		return refreshSettings{}, err
 	}
-
-	year := started.In(location).Year()
-	if scheduleID == onLoadScheduleID {
-		if override := config("report_year"); override != "" {
-			parsed, err := strconv.Atoi(override)
-			if err != nil || parsed < 1 || parsed > year {
-				return refreshSettings{}, fmt.Errorf("report_year must be an integer between 1 and %d", year)
-			}
-			year = parsed
-		}
+	if year < 1 || year > started.In(location).Year() {
+		return refreshSettings{}, errors.New("refresh year is outside the report calendar")
 	}
 
 	start, end := reportwindow.Bounds(year, location, started)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -17,6 +18,7 @@ import (
 	"github.com/navidrome/navidrome/plugins/pdk/go/host"
 	"github.com/navidrome/navidrome/plugins/pdk/go/pdk"
 	"github.com/navidrome/navidrome/plugins/pdk/go/scheduler"
+	"github.com/navidrome/navidrome/plugins/pdk/go/taskworker"
 	"github.com/navidrome/navidrome/plugins/pdk/go/types"
 	"github.com/ninedraft/navidrome-wrapped/internal/auth"
 	"github.com/ninedraft/navidrome-wrapped/internal/ingest"
@@ -40,26 +42,22 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	reports.Register(mux, pool, queries, identity)
 
 	// The native PDK stubs share these mocks across callbacks.
-	mocks := []*mock.Mock{&pdk.PDKMock.Mock, &host.SchedulerMock.Mock, &host.UsersMock.Mock,
+	mocks := []*mock.Mock{&pdk.PDKMock.Mock, &host.TaskMock.Mock, &host.SchedulerMock.Mock, &host.UsersMock.Mock,
 		&host.ScrobbleRetrieverMock.Mock, &host.MatcherMock.Mock, &host.SubsonicAPIMock.Mock, &host.HTTPMock.Mock}
 	for _, stub := range mocks {
 		t.Cleanup(func() { *stub = mock.Mock{} })
 	}
 	endpoint := testIngestURL()
 	for key, value := range map[string]string{
-		"ingest_url": endpoint, "ingest_token": "test-token", "report_timezone": "Asia/Nicosia", "report_year": "2025",
+		"ingest_url": endpoint, "ingest_token": "test-token",
 	} {
-		pdk.PDKMock.On("GetConfig", key).Return(value, true).Twice()
+		pdk.PDKMock.On("GetConfig", key).Return(value, true).Times(6)
 	}
+	pdk.PDKMock.On("GetConfig", "report_timezone").Return("Asia/Nicosia", true).Times(8)
+	pdk.PDKMock.On("GetConfig", "report_year").Return("2025", true).Twice()
 	pdk.PDKMock.On("Log", pdk.LogInfo, mock.Anything).Return().Twice()
 	pdk.PDKMock.On("Log", pdk.LogDebug, mock.Anything).Return().Times(3)
-	for _, warning := range []string{
-		`Wrapped refresh for "alice" (2025): fetch scrobbles failed`,
-		`Wrapped refresh for "bob" (2025): match scrobbled tracks failed`,
-		`Wrapped refresh for "rejected" (2025): upload snapshot: ingest returned HTTP 401`,
-	} {
-		pdk.PDKMock.On("Log", pdk.LogWarn, warning).Return().Once()
-	}
+	host.TaskMock.On("CreateQueue", "refresh", host.QueueConfig{Concurrency: 1}).Return(nil).Once()
 	host.SchedulerMock.On("ScheduleRecurring", "0 4 * * *", "", "nightly").Return("nightly", nil).Once()
 	host.SchedulerMock.On("ScheduleOneTime", int32(1), "", "on-load").Return("on-load", nil).Once()
 
@@ -69,8 +67,23 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	}
 
 	users := []host.User{{UserName: "alice"}, {UserName: "bob"}}
-	host.UsersMock.On("GetUsers").Return(users, nil).Once()
-	host.UsersMock.On("GetUsers").Return([]host.User{users[0], users[1], {UserName: "rejected"}, {UserName: "empty"}}, nil).Once()
+	assigned := append(slices.Clone(users), host.User{UserName: "rejected"}, host.User{UserName: "empty"})
+	queued := append(slices.Clone(assigned), host.User{UserName: "removed"})
+	host.UsersMock.On("GetUsers").Return(users, nil).Times(3)
+	host.UsersMock.On("GetUsers").Return(queued, nil).Once()
+	host.UsersMock.On("GetUsers").Return(assigned, nil).Times(len(queued))
+	var jobs []taskworker.TaskExecuteRequest
+	for _, user := range queued {
+		payload := []byte(fmt.Sprintf(`{"username":%q,"year":2025}`, user.UserName))
+		calls := 1
+		if slices.Contains(users, user) {
+			calls++
+		}
+		host.TaskMock.On("Enqueue", "refresh", payload).Return(user.UserName, nil).
+			Run(func(args mock.Arguments) {
+				jobs = append(jobs, taskworker.TaskExecuteRequest{QueueName: "refresh", Payload: args.Get(1).([]byte)})
+			}).Times(calls)
+	}
 	from := time.Date(2024, time.December, 31, 22, 0, 0, 0, time.UTC)
 	until := time.Date(2025, time.November, 30, 22, 0, 0, 0, time.UTC)
 	bounds := host.ScrobbleOptions{
@@ -161,6 +174,15 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	if err := plugin.OnCallback(callback); err != nil {
 		t.Fatal(err)
 	}
+	if len(jobs) != len(users) {
+		t.Fatalf("queued %d jobs, want %d", len(jobs), len(users))
+	}
+	for _, job := range jobs {
+		if _, err := plugin.OnTaskExecute(job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs = nil
 	alice, bob := read("alice"), read("bob")
 	aliceID, err := queries.GetListenerUUID(ctx, "alice")
 	if err != nil {
@@ -204,6 +226,31 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	}
 	if err := plugin.OnCallback(callback); err != nil {
 		t.Fatal(err)
+	}
+	if len(jobs) != len(queued) {
+		t.Fatalf("queued %d jobs, want %d", len(jobs), len(queued))
+	}
+	wantErrors := []string{
+		`refresh Wrapped report for "alice" (2025): fetch scrobbles failed`,
+		`refresh Wrapped report for "bob" (2025): match scrobbled tracks failed`,
+		`refresh Wrapped report for "rejected" (2025): upload snapshot: ingest returned HTTP 401`,
+	}
+	for i, job := range jobs {
+		result, err := plugin.OnTaskExecute(job)
+		switch {
+		case i < len(wantErrors):
+			if err == nil || err.Error() != wantErrors[i] {
+				t.Errorf("job %d returned %v, want %q", i, err, wantErrors[i])
+			}
+		case queued[i].UserName == "removed":
+			if err != nil || result != "skipped: listener no longer assigned" {
+				t.Errorf("removed listener returned %q, %v", result, err)
+			}
+		default:
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	if !bytes.Equal(alice, read("alice")) || !bytes.Equal(bob, read("bob")) {
 		t.Fatal("a failed refresh replaced a previously published snapshot")

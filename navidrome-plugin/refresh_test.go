@@ -40,7 +40,11 @@ func TestResolveRefreshWindow(t *testing.T) {
 				"report_timezone": "Asia/Nicosia",
 				"report_year":     tt.override,
 			}
-			settings, err := wrapped.ResolveRefresh(config.get, tt.schedule, started)
+			year, err := wrapped.SelectReportYear(config.get, tt.schedule, started)
+			if err != nil {
+				t.Fatal(err)
+			}
+			settings, err := wrapped.ResolveRefresh(config.get, year, started)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -63,7 +67,7 @@ func TestResolveRefreshSettings(t *testing.T) {
 	ingestURL := testIngestURL()
 	const token = "shared-token"
 	config := pluginConfig{"ingest_url": ingestURL, "ingest_token": token}
-	settings, err := wrapped.ResolveRefresh(config.get, "on-load", started)
+	settings, err := wrapped.ResolveRefresh(config.get, 2026, started)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +96,10 @@ func TestResolveRefreshSettings(t *testing.T) {
 
 			config := pluginConfig{"ingest_url": ingestURL, "ingest_token": token}
 			config[tt.key] = tt.value
-			_, err := wrapped.ResolveRefresh(config.get, "on-load", started)
+			year, err := wrapped.SelectReportYear(config.get, "on-load", started)
+			if err == nil {
+				_, err = wrapped.ResolveRefresh(config.get, year, started)
+			}
 			if err == nil || !strings.Contains(err.Error(), tt.key) {
 				t.Errorf("got %v, want an error for %s", err, tt.key)
 			}
@@ -128,7 +135,7 @@ func TestResolveRefreshIngestURL(t *testing.T) {
 		t.Run(tt.url, func(t *testing.T) {
 			t.Parallel()
 			config := pluginConfig{"ingest_url": tt.url, "ingest_token": "fixture-token"}
-			_, err := wrapped.ResolveRefresh(config.get, "nightly", time.Now())
+			_, err := wrapped.ResolveRefresh(config.get, 2026, time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC))
 			want := tt.standard
 			if wrapped.Synology {
 				want = tt.synology

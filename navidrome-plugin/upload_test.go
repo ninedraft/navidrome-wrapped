@@ -22,10 +22,10 @@ func TestUploadSnapshot(t *testing.T) {
 	const token = "test-token"
 	started := time.Date(2026, time.December, 5, 6, 0, 0, 123456789, time.FixedZone("test", 7200))
 	settings, err := wrapped.ResolveRefresh(func(key string) (string, bool) {
-		values := map[string]string{"ingest_url": endpoint, "ingest_token": token, "report_year": "2025"}
+		values := map[string]string{"ingest_url": endpoint, "ingest_token": token}
 		value, ok := values[key]
 		return value, ok
-	}, "on-load", started)
+	}, 2025, started)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestUploadSnapshotCoverBudget(t *testing.T) {
 		values := map[string]string{"ingest_url": testIngestURL(), "ingest_token": "test-token"}
 		value, ok := values[key]
 		return value, ok
-	}, "nightly", started)
+	}, 2026, started)
 	if err != nil {
 		t.Fatal(err)
 	}

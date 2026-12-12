@@ -26,27 +26,26 @@ tested.
 
 The Go 1.27.5 WASI artifact uses the v0.65.0 PDK at
 `b2debbb31c4c`. It exports `_initialize`, `nd_on_init`,
-`nd_scheduler_callback` and `memory`. Standard WASI and Extism imports
+`nd_scheduler_callback`, `nd_task_execute` and `memory`. Standard WASI and Extism imports
 include memory operations, logging and `config_get`. The latter reads
 `ingest_url`, `ingest_token`, `report_timezone` and `report_year` from the
-admin configuration. The seven `extism:host/user` imports use an Extism
+admin configuration. The `extism:host/user` imports use an Extism
 pointer to a JSON request and return a pointer to a JSON result or error.
 
 | Imports | Contract used by Wrapped |
 | --- | --- |
 | `scheduler_scheduleonetime`, `scheduler_schedulerecurring` | The lifecycle export schedules an on-load callback and a nightly run at 04:00 server time. The scheduler export receives the schedule ID in its JSON request. The normal call timeout is 30 seconds. |
-| `users_getusers` | Lists assigned usernames. Configuration uses the admin plugin endpoint with JSON-encoded user IDs and library IDs. |
+| `task_createqueue`, `task_enqueue` | The lifecycle export creates a single-worker queue and the scheduler enqueues each listener's report year. Navidrome v0.65.0 allows up to 60 seconds per listener, subject to the server cap. The v0.64 releases use a 30-second limit per listener. |
+| `users_getusers` | Lists assigned usernames when scheduling jobs and rechecks the listener's assignment when each job starts. Configuration uses the admin plugin endpoint with JSON-encoded user IDs and library IDs. |
 | `scrobbleretriever_getscrobbles` | Reads the assigned listener's history in pages of up to 5,000, with inclusive Unix-second bounds and host-supplied continuation options. Enable scrobble history before collecting plays. |
 | `matcher_matchsongs` | Resolves media IDs in input order for the specified listener. The host intersects listener and plugin library access and leaves disallowed entries unmatched. |
 | `subsonicapi_callraw` | Retrieves track and album covers as the assigned listener. |
 | `http_send` | Sends a buffered POST with headers, byte body and `noFollowRedirects`. The host checks private addresses at dial time. The buffered response cap is 10 MiB. Wrapped enforces its own 8 MiB upload cap. |
 
-The manifest declares HTTP, scheduler, users, Subsonic API, scrobble retrieval,
-Matcher and library permissions. v0.62.0 registered five of the seven used
-imports. v0.63.0 added Matcher, still present in v0.63.2. v0.64.0 added
-ScrobbleRetriever and registers all seven. The used callback and request
-shapes remain compatible through v0.65.0. v0.65.0 adds the streaming HTTP
-host API alongside `http_send`. Wrapped uses the buffered API.
+The manifest declares HTTP, scheduler, task queue, users, Subsonic API,
+scrobble retrieval, Matcher and library permissions. v0.63.0 added Matcher,
+and v0.64.0 added ScrobbleRetriever. v0.65.0 adds the streaming HTTP host API
+alongside the buffered API used by Wrapped.
 [v0.62.0 loader](https://github.com/navidrome/navidrome/blob/v0.62.0/plugins/manager_loader.go)
 · [v0.63.0 release](https://github.com/navidrome/navidrome/releases/tag/v0.63.0#plugins)
 · [v0.63.2 loader](https://github.com/navidrome/navidrome/blob/v0.63.2/plugins/manager_loader.go)
@@ -65,7 +64,13 @@ The tagged host implementations describe the details above.
 
 ## Runtime evidence
 
-The 2026-12-12 run used the [pinned image manifests](preview/navidrome-images.txt)
+The queued plugin passed the full compatibility matrix on 2026-12-12.
+On v0.65.0 and each v0.64 release in the table, the worker published both
+historical years. v0.63.2 and v0.62.0 still rejected the plugin at load with
+the missing host imports listed above.
+
+The 2026-12-12 run before listener jobs moved to the task queue used the
+[pinned image manifests](preview/navidrome-images.txt)
 on Linux arm64 with fresh data for each version, one Linux service build and
 one HTTPS fixture. SHA-256 values from that run follow.
 
