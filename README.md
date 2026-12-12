@@ -1,10 +1,17 @@
 # Navidrome Wrapped
 
-Yearly listening reports for Navidrome v0.65.0. See the [project specification](spec.md) for the report format and deployment settings.
+Yearly listening reports for Navidrome. See the [project specification](spec.md) for the report format and deployment settings.
 
-v0.65.0 is the production support floor. The plugin also runs on v0.64.x,
-including v0.64.2, which predates the v0.65.0 security fixes. v0.63.2 and
-v0.62.0 cannot load the plugin. See the [compatibility matrix](NAVIDROME_COMPATIBILITY.md).
+## Supported Navidrome versions
+
+| Version tested | Status |
+| --- | --- |
+| **v0.65.0** | **Supported for production.** |
+| v0.64.0, v0.64.1, v0.64.2 | Passed the Docker smoke tests. These releases predate the v0.65.0 security fixes. |
+| v0.63.2, v0.62.0 | Incompatible. Required plugin host APIs are missing. |
+
+See the [compatibility matrix](NAVIDROME_COMPATIBILITY.md) for test results and
+upstream security fixes.
 
 ## Build
 
