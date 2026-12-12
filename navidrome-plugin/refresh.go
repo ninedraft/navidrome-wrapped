@@ -90,12 +90,12 @@ func resolveRefresh(getConfig func(string) (string, bool), scheduleID string, st
 	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil || strings.Contains(ingestURL, "#") {
 		return refreshSettings{}, errors.New("ingest_url must be a full URL without user info or a fragment")
 	}
-	if synology {
-		if (endpoint.Scheme != "http" && endpoint.Scheme != "https") ||
-			(endpoint.Hostname() != "127.0.0.1" && endpoint.Hostname() != "::1") {
-			return refreshSettings{}, errors.New("ingest_url must use HTTP or HTTPS with 127.0.0.1 or [::1]")
-		}
-	} else if endpoint.Scheme != "https" {
+	hostname := endpoint.Hostname()
+	if synology && ((endpoint.Scheme != "http" && endpoint.Scheme != "https") ||
+		(hostname != "127.0.0.1" && hostname != "::1")) {
+		return refreshSettings{}, errors.New("ingest_url must use HTTP or HTTPS with 127.0.0.1 or [::1]")
+	}
+	if !synology && endpoint.Scheme != "https" {
 		return refreshSettings{}, errors.New("ingest_url must use HTTPS")
 	}
 	token := config("ingest_token")
