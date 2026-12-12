@@ -431,7 +431,7 @@
     async function cardPNG(slide) {
       const {width, height} = slide.getBoundingClientRect();
       const card = slide.cloneNode(true);
-      Object.assign(card.style, {width: width + "px", height: height + "px", minHeight: "0"});
+      Object.assign(card.style, {width: width + "px", height: height + "px", minHeight: "0", borderRadius: "0"});
       const content = document.createElement("body");
       content.style.background = "transparent";
       // Firefox can render incorrect system-font glyphs in SVG images on macOS.
@@ -474,6 +474,9 @@
         context.clearRect(0, 0, width, height);
         context.drawImage(image, 0, 0);
       }
+      context.globalCompositeOperation = "destination-over";
+      context.fillStyle = getComputedStyle(slide).backgroundColor;
+      context.fillRect(0, 0, canvas.width / 2, canvas.height / 2);
       return new Promise((resolve, reject) => {
         canvas.toBlob(png => png ? resolve(png) : reject(new Error("Could not create a PNG")), "image/png");
       });
