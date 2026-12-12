@@ -2,7 +2,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-make build-plugin build-service
+package=${1:-dist/navidrome-wrapped.ndp}
+if [ "$#" -eq 0 ]; then
+    make build-plugin
+fi
 arch=$(docker version --format '{{.Server.Arch}}')
 case "$arch" in
     amd64|arm64) ;;
@@ -12,16 +15,15 @@ esac
 dir=${PREVIEW_DIR:-dist/preview-repro}
 umask 077
 mkdir "$dir"
-mkdir "$dir/package" "$dir/plugins" "$dir/music" "$dir/tls" "$dir/state"
-chmod 755 "$dir/music" "$dir/plugins" "$dir/tls"
+mkdir "$dir/package" "$dir/plugins" "$dir/music" "$dir/restricted" "$dir/tls"
+chmod 755 "$dir/music" "$dir/restricted" "$dir/plugins" "$dir/tls"
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -o "$dir/wrapped-linux" ./cmd/navidrome-wrapped
 
 # Grant only the preview endpoint access in this copy of the package.
-unzip -p dist/navidrome-wrapped.ndp plugin.wasm > "$dir/package/plugin.wasm"
+unzip -p "$package" plugin.wasm > "$dir/package/plugin.wasm"
 cp LICENSE "$dir/package/"
-jq --arg ip "${PREVIEW_PROXY_IP:-172.30.66.4}" \
-    '.permissions.http.requiredHosts = ["wrapped-preview.test", $ip]' \
-    navidrome-plugin/manifest.json > "$dir/package/manifest.json"
+unzip -p "$package" manifest.json | jq --arg ip "${PREVIEW_PROXY_IP:-172.30.66.4}" \
+    '.permissions.http.requiredHosts = ["wrapped-preview.test", $ip]' > "$dir/package/manifest.json"
 go tool zip "$dir/package" > "$dir/plugins/navidrome-wrapped.ndp"
 
 openssl rand -hex 32 > "$dir/ingest-token"
@@ -52,6 +54,8 @@ for track in 1 2; do
         -metadata "title=Fixture $track" -metadata 'artist=Fixture Artist' \
         -metadata 'album=Fixture Album' -metadata "track=$track" "$dir/music/$track.flac"
 done
+ffmpeg -loglevel error -i "$dir/music/1.flac" -c:a copy \
+    -metadata 'title=Restricted Track' -metadata 'album=Restricted Album' "$dir/restricted/track.flac"
 ffmpeg -loglevel error -f lavfi -i 'color=c=teal:s=128x128' -frames:v 1 \
     -update 1 "$dir/music/cover.jpg"
-chmod 644 "$dir/music/"*
+chmod 644 "$dir/music/"* "$dir/restricted/"*

@@ -1,6 +1,6 @@
-# Navidrome v0.65.0 local preview
+# Navidrome Wrapped local preview
 
-From a clean checkout, run these commands from the repository root. You need Docker Compose with Linux containers, Go 1.27.5, Make, OpenSSL, FFmpeg, `htpasswd`, `unzip`, `jq`, `curl`, and `sqlite3`.
+From a clean checkout, run these commands from the repository root. You need Docker Compose with Linux containers, Go 1.27.5, Make, OpenSSL, FFmpeg, `htpasswd`, `unzip`, `jq`, and `curl`.
 
 ```sh
 ./preview/prepare.sh
@@ -8,18 +8,21 @@ docker compose -f preview/compose.yaml up -d
 ./preview/smoke.sh
 ```
 
-`prepare.sh` runs `make build-plugin build-service` and creates the Linux
+`prepare.sh` runs `make build-plugin` and creates the Linux
 service binary, a preview-only plugin package, synthetic tracks, passwords, a
 bearer token, and 30-day TLS certificates under Git-ignored `dist/preview-repro/`.
-The smoke script initializes a fresh Navidrome database and submits two plays for
-`listener-a` and one for `listener-b` in each of 2024 and 2025. It enables the
-plugin to backfill both years and signs in as each listener through Navidrome and
+The smoke script initializes a fresh Navidrome database and submits historical
+plays through Subsonic. The 2025 fixture spans a history page boundary and both
+ends of the report window in Europe/Nicosia. One play belongs to a library the
+plugin cannot read, and a third listener has history but no plugin assignment.
+The script enables the plugin to backfill both years and signs in through Navidrome and
 through the proxy using the same Wrapped SQLite file. It checks the newest
 gallery, switching years, the empty state for a third listener, and access to
 each listener's cards, exports, and covers. It also checks bookmark return,
 invalid credentials, an upstream outage, logout, cross-origin submissions,
 forged headers, sign-in rate limiting, session invalidation on restart, bearer
-authentication, the 8 MiB limit, and backend isolation.
+authentication, stale and repeated uploads, the 8 MiB limit, redirect refusal,
+retry after HTTP 503, and backend isolation.
 
 Navidrome is at `http://127.0.0.1:14533`. Wrapped sign-in is at
 `https://wrapped-preview.test:18443`. During the proxy-mode checks, use
@@ -34,7 +37,9 @@ under `dist/`, and an unused `PREVIEW_SUBNET` and matching `PREVIEW_PROXY_IP`
 before running all three commands.
 
 Stop the preview with `docker compose -f preview/compose.yaml down`. The
-Navidrome volume and generated files preserve the fixture state between starts.
+Navidrome and Wrapped volumes preserve fixture state between starts. The
+smoke script queries Wrapped SQLite inside Docker to keep its WAL shared
+memory on the same host as the service.
 Run the smoke script once per fresh database because it creates the initial
 admin and submits the fixture plays.
 
@@ -44,3 +49,20 @@ The preview uses Basic authentication in proxy mode for the synthetic listeners.
 Wrapped shares the proxy's network namespace and binds to loopback. See the
 [deployment contract](../spec.md#deployment) and the
 [original smoke record](../PREVIEW_SMOKE_TEST.md).
+
+## Compatibility matrix
+
+Run all pinned images with `./preview/compatibility.sh`, or pass exact versions
+as arguments, for example `./preview/compatibility.sh 0.65.0 0.64.2`.
+The runner builds the plugin and Linux service once. Each version starts with a
+fresh Compose project, volume and copy of the same fixture. Runs use loopback
+ports 14535 and 18445 and reuse the test subnet sequentially. Override the host
+ports and `PREVIEW_SUBNET` and `PREVIEW_PROXY_IP` together for concurrent runs.
+The runner removes its containers and volumes and saves logs, fixture credentials
+and Wrapped snapshots in the private, Git-ignored run directory it prints.
+It also tests the original package against the private endpoint to verify that
+the upload requires an explicit grant. The 0.63.2 and 0.62.0 checks require
+HTTP 422 and the specific missing WASM import.
+
+See the [compatibility findings](../NAVIDROME_COMPATIBILITY.md) and
+[pinned image digests](navidrome-images.txt).

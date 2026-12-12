@@ -2,6 +2,10 @@
 
 Yearly listening reports for Navidrome v0.65.0. See the [project specification](spec.md) for the report format and deployment settings.
 
+v0.65.0 is the production support floor. The plugin also runs on v0.64.x,
+including v0.64.2, which predates the v0.65.0 security fixes. v0.63.2 and
+v0.62.0 cannot load the plugin. See the [compatibility matrix](NAVIDROME_COMPATIBILITY.md).
+
 ## Build
 
 With Go 1.27.5 and Make installed, run these from the repository root.

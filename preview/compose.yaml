@@ -2,12 +2,13 @@ name: navidrome-wrapped-repro
 
 services:
   navidrome:
-    image: deluan/navidrome:0.65.0
+    image: ${PREVIEW_NAVIDROME_IMAGE:-deluan/navidrome:0.65.0}
     environment:
       ND_MUSICFOLDER: /music
       ND_PLUGINS_ENABLED: "true"
       ND_PLUGINS_FOLDER: /plugins
       ND_ENABLESCROBBLEHISTORY: "true"
+      ND_LOGLEVEL: debug
       SSL_CERT_FILE: /preview-ca.crt
       TZ: UTC
     ports:
@@ -15,6 +16,7 @@ services:
     volumes:
       - nav-data:/data
       - ${PREVIEW_DIR:-../dist/preview-repro}/music:/music:ro
+      - ${PREVIEW_DIR:-../dist/preview-repro}/restricted:/restricted:ro
       - ${PREVIEW_DIR:-../dist/preview-repro}/plugins:/plugins
       - ${PREVIEW_DIR:-../dist/preview-repro}/ca.crt:/preview-ca.crt:ro
 
@@ -35,7 +37,7 @@ services:
           - wrapped-preview.test
 
   wrapped:
-    image: debian:13-slim
+    build: .
     network_mode: service:proxy
     entrypoint: ["/preview/wrapped-linux"]
     environment:
@@ -49,7 +51,7 @@ services:
       - ingest-token
     volumes:
       - ${PREVIEW_DIR:-../dist/preview-repro}/wrapped-linux:/preview/wrapped-linux:ro
-      - ${PREVIEW_DIR:-../dist/preview-repro}/state:/state
+      - wrapped-data:/state
       - ${PREVIEW_DIR:-../dist/preview-repro}/ca.crt:/preview-ca.crt:ro
 
 networks:
@@ -64,3 +66,4 @@ secrets:
 
 volumes:
   nav-data:
+  wrapped-data:
