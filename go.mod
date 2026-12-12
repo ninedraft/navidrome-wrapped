@@ -1,6 +1,6 @@
 module github.com/ninedraft/navidrome-wrapped
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/navidrome/navidrome/plugins/pdk/go v0.0.0-20261129194128-b2debbb31c4c
