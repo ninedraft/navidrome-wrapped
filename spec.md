@@ -16,6 +16,7 @@ After the preview, move refreshes to Navidrome's SQLite-backed task queue. Enque
 ### Counting
 
 - Count one play per recorded scrobble. Use the report timezone for monthly counts and the earliest counted scrobble for `first_play`.
+- A month can have plays only if it includes at least one second in the collection window. When available, `first_play` falls in the earliest month with plays.
 - Count distinct scrobbled media file IDs in `unique_tracks`, including unresolved IDs. Scrobbles with unresolved IDs count toward `total_plays`, `monthly_plays`, and `unresolved_plays`. Rankings use resolved tracks.
 - Group rankings by Navidrome track, album, or artist ID. Credit each play to the first track participant with role `artist`. A play contributes to a ranking when the corresponding ID is available. Sort by descending plays, then ascending ID.
 
@@ -218,7 +219,7 @@ CREATE TABLE report_rankings (
 CREATE INDEX report_rankings_cover_blob_idx ON report_rankings (cover_blob_id);
 ```
 
-Use `NULL` for an unavailable first play. Validate the timezone and check that any first play falls within the report window. Require monthly counts to sum to total plays, December to be zero, and ranks to follow play count.
+Use `NULL` for an unavailable first play. Validate monthly counts in the report timezone. Require every nonzero month to intersect the collection window and any known first play to fall within both the window and the earliest nonzero month. Require monthly counts to sum to total plays, December to be zero, and ranks to follow play count.
 
 Before any writes, reject uploads whose `generated_at` exceeds the service clock plus five minutes. Accept the boundary and store generation times as Unix milliseconds. After validation, look up the stored generation for the listener and year. Return `204` for equal or older generations before normalizing covers. Normalize covers outside the write transaction, then resolve the listener and conditionally upsert the report in one transaction. Replace its month and ranking rows only if the report is new or its generation time is strictly newer at the time of the upsert. Read the report and its child rows in one read transaction for pages and exports.
 

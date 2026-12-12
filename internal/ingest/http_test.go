@@ -129,7 +129,6 @@ func TestUploadSnapshotValidation(t *testing.T) {
 		{"expected report", "", "", http.StatusNoContent},
 		{"January start", firstPlay, strconv.Quote(start.Format(time.RFC3339Nano)), http.StatusNoContent},
 		{"before January start", firstPlay, strconv.Quote(start.Add(-time.Millisecond).Format(time.RFC3339Nano)), http.StatusBadRequest},
-		{"before December cutoff", firstPlay, strconv.Quote(cutoff.Add(-time.Millisecond).Format(time.RFC3339Nano)), http.StatusNoContent},
 		{"December cutoff", firstPlay, strconv.Quote(cutoff.Format(time.RFC3339Nano)), http.StatusBadRequest},
 		{"before rounded collection start", generatedAt, `"2026-01-03T19:00:01.999Z"`, http.StatusNoContent},
 		{"at rounded collection start", generatedAt, `"2026-01-03T19:00:00.999Z"`, http.StatusBadRequest},
@@ -175,6 +174,60 @@ func TestUploadSnapshotValidation(t *testing.T) {
 				t.Fatalf("fixture does not contain %q", tc.old)
 			}
 			body := strings.Replace(validUpload, tc.old, tc.replacement, 1)
+			response := post(t.Context(), route, body, authorization, "application/json")
+			if response.Code != tc.status {
+				t.Fatalf("got %d, want %d: %s", response.Code, tc.status, response.Body)
+			}
+		})
+	}
+}
+
+func TestUploadSnapshotValidationMonthlyWindow(t *testing.T) {
+	t.Parallel()
+
+	const march = "[0,0,4,0,0,0,0,0,0,0,0,0]"
+	const october = "[0,0,0,0,0,0,0,0,0,4,0,0]"
+	const november = "[0,0,0,0,0,0,0,0,0,0,4,0]"
+	for _, tc := range []struct {
+		name, year, timezone, generatedAt, firstPlay, months string
+		status                                               int
+	}{
+		{"future month with unknown first play", "2026", "Asia/Nicosia", "2026-03-01T04:00:00Z", "null", november, http.StatusBadRequest},
+		{"first play in an earlier empty month", "2026", "Asia/Nicosia", "2026-12-01T04:00:01Z", `"2026-01-03T19:00:00Z"`, november, http.StatusBadRequest},
+		{"first play after the earliest month with plays", "2026", "Asia/Nicosia", "2026-12-01T04:00:01Z", `"2026-11-03T19:00:00Z"`, "[1,0,0,0,0,0,0,0,0,0,3,0]", http.StatusBadRequest},
+		{"exclusive local month start after rounding", "2026", "Asia/Nicosia", "2026-02-28T22:00:00.999Z", "null", march, http.StatusBadRequest},
+		{"partial month with unknown first play", "2026", "Asia/Nicosia", "2026-02-28T22:00:01Z", "null", march, http.StatusNoContent},
+		{"partial month with a known local first play", "2026", "Asia/Nicosia", "2026-02-28T22:00:01Z", `"2026-02-28T22:00:00Z"`, march, http.StatusNoContent},
+		{"before the report year starts", "2026", "Asia/Nicosia", "2025-12-31T21:59:59Z", "null", march, http.StatusBadRequest},
+		{"before December cutoff", "2026", "Asia/Nicosia", "2026-12-01T04:00:00Z", `"2026-11-30T21:59:59.999Z"`, november, http.StatusNoContent},
+		{"historical backfill", "2025", "Asia/Nicosia", "2026-03-01T04:00:00Z", `"2025-11-30T21:59:59Z"`, november, http.StatusNoContent},
+		{"skipped local midnight", "2000", "America/Asuncion", "2000-10-01T04:00:00Z", "null", october, http.StatusBadRequest},
+		{"month already began before clock rolled back", "2009", "America/St_Johns", "2009-11-01T02:31:01Z", `"2009-11-01T02:30:00Z"`, november, http.StatusNoContent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			route, pool := newUploadRoute(t)
+			body := strings.NewReplacer(
+				`"year":2026`, `"year":`+tc.year,
+				`"2026-12-01T04:00:00Z"`, strconv.Quote(tc.generatedAt),
+				"Asia/Nicosia", tc.timezone,
+				`"2026-01-03T19:00:00Z"`, tc.firstPlay,
+				"[4,0,0,0,0,0,0,0,0,0,0,0]", tc.months,
+			).Replace(validUpload)
+			q := db.New(pool)
+			if tc.status == http.StatusBadRequest && tc.year == "2026" {
+				response := post(t.Context(), route, validUpload, authorization, "application/json")
+				if response.Code != http.StatusNoContent {
+					t.Fatalf("seed upload got %d: %s", response.Code, response.Body)
+				}
+				initial := readSnapshot(t, q, 2026)
+				defer func() {
+					if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, initial) {
+						t.Fatalf("rejected upload changed the snapshot: %+v", got)
+					}
+				}()
+			}
 			response := post(t.Context(), route, body, authorization, "application/json")
 			if response.Code != tc.status {
 				t.Fatalf("got %d, want %d: %s", response.Code, tc.status, response.Body)

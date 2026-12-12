@@ -103,24 +103,38 @@ func (upload reportUpload) validate(now time.Time) error {
 	if !r.FirstPlay.present {
 		return errors.New("first_play is required")
 	}
+	year := int(upload.Year)
+	start, end := reportwindow.Bounds(year, loc, upload.GeneratedAt)
+	var firstPlayMonth time.Month
 	if firstPlay := r.FirstPlay.value; firstPlay != nil {
-		start, end := reportwindow.Bounds(int(upload.Year), loc, upload.GeneratedAt)
 		firstPlayUnix := firstPlay.UnixMilli()
 		if firstPlay.Nanosecond()%int(time.Millisecond) != 0 {
 			return errors.New("first_play must have millisecond precision")
 		}
-		if *r.TotalPlays == 0 || firstPlayUnix < start.UnixMilli() || firstPlayUnix >= end.UnixMilli() {
+		local := firstPlay.In(loc)
+		if *r.TotalPlays == 0 || firstPlayUnix < start.UnixMilli() || firstPlayUnix >= end.UnixMilli() || local.Year() != year {
 			return errors.New("first_play is outside the report window")
 		}
+		firstPlayMonth = local.Month()
 	}
 
 	if len(r.MonthlyPlays) != 12 || r.MonthlyPlays[11] == nil || *r.MonthlyPlays[11] != 0 {
 		return errors.New("monthly_plays must have 12 entries with zero plays in December")
 	}
+	monthsInWindow := coveredMonths(year, start, end)
 	remaining := *r.TotalPlays
-	for _, plays := range r.MonthlyPlays {
+	for i, plays := range r.MonthlyPlays {
 		if plays == nil || *plays < 0 || *plays > remaining {
 			return errors.New("monthly_plays must be nonnegative and sum to total_plays")
+		}
+		if *plays == 0 {
+			continue
+		}
+		if !monthsInWindow[i] {
+			return fmt.Errorf("monthly_plays has plays outside the report window in month %d", i+1)
+		}
+		if remaining == *r.TotalPlays && firstPlayMonth != 0 && firstPlayMonth != time.Month(i+1) {
+			return errors.New("first_play must fall in the earliest nonzero monthly_plays bucket")
 		}
 		remaining -= *plays
 	}
@@ -145,4 +159,23 @@ func (upload reportUpload) validate(now time.Time) error {
 	}
 
 	return nil
+}
+
+func coveredMonths(year int, start, end time.Time) [12]bool {
+	var covered [12]bool
+	// Walk constant-offset spans because a timezone change can skip or repeat a month boundary.
+	for start.Before(end) {
+		_, spanEnd := start.ZoneBounds()
+		if spanEnd.IsZero() || end.Before(spanEnd) {
+			spanEnd = end
+		}
+		last := spanEnd.Add(-time.Second).In(start.Location())
+		firstMonth := (start.Year()-year)*12 + int(start.Month()) - 1
+		lastMonth := (last.Year()-year)*12 + int(last.Month()) - 1
+		for i := max(0, firstMonth); i <= min(lastMonth, len(covered)-1); i++ {
+			covered[i] = true
+		}
+		start = spanEnd
+	}
+	return covered
 }
