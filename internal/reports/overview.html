@@ -20,7 +20,7 @@
     h1, h2, h3, p, dl, dd, figure { margin: 0; overflow-wrap: anywhere }
     h1, h2, h3 { line-height: 1.08; letter-spacing: -.035em }
     button { font: inherit; color: inherit; cursor: pointer }
-    button:disabled { opacity: .43; cursor: default }
+    button:disabled, button[aria-disabled="true"] { opacity: .43; cursor: default }
     a { color: inherit }
     :focus-visible { outline: 2px solid #a9d0ff; outline-offset: 3px }
     [hidden] { display: none !important }
@@ -108,7 +108,7 @@
     .rank-list { margin: 0; padding-inline-start: 1.75rem; font-variant-numeric: tabular-nums }
     .rank-list li { padding: .3rem 0 .3rem .15rem; border-bottom: 1px solid var(--line) }
     .rank-list li::marker { color: var(--muted); font-size: .84rem; font-weight: 650 }
-    .rank-list .featured::marker { content: "" }
+    .rank-list .featured { list-style: none }
     .feature-rank { position: absolute; inset: .05rem auto auto -1.3rem; color: var(--blue); font-size: .84rem; font-weight: 650 }
     .rank-line { display: flex; gap: .55rem; align-items: center; min-width: 0 }
     .rank-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .9rem; font-weight: 650; line-height: 1.22 }
@@ -141,7 +141,7 @@
     .action {
       background: #282f3a; border: 1px solid #495569; border-radius: .35rem; min-height: 2.35rem; padding: .3rem .7rem;
     }
-    .action:hover:not(:disabled) { background: #324c70; color: var(--text) }
+    .action:hover:not(:disabled, [aria-disabled="true"]) { background: #324c70; color: var(--text) }
     .album-list { list-style: none; margin: 0; padding: 0 }
     .album-list li {
       display: grid; grid-template-columns: 2.2ch auto minmax(0, 1fr) auto; align-items: center;
@@ -175,6 +175,8 @@
     .position { color: var(--muted); font-size: .86rem; font-variant-numeric: tabular-nums }
     .actions { display: flex; gap: .45rem }
     .action { font-size: .87rem; font-weight: 650 }
+    [data-copy-png] { min-width: 5.5rem }
+    .copy-status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
 
     @media (max-height: 48rem) {
       main { padding-block: .9rem .35rem }
@@ -191,6 +193,9 @@
       #tracks:not([inert]):has(.cover-pile .art + .art) { min-height: min(39.5rem, 100vw + 17rem, 100svh - 13rem) }
       .sections a { display: grid; align-items: center; min-height: 2.75rem; padding-inline: .5rem; font-size: .83rem }
       .action { min-height: 2.75rem }
+      .position { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+      .actions { width: 100% }
+      [data-copy-png] { margin-inline-end: auto }
       .months { grid-template-columns: minmax(0, 1fr); gap: .15rem }
       .month { grid-template-columns: 2.1rem minmax(0, 1fr) auto; gap: .4rem; align-items: center; min-height: 1.8rem; padding-inline: .35rem; text-align: start }
       .plot { display: contents }
@@ -362,9 +367,11 @@
     <footer class="deck-footer" hidden>
       <p class="position" aria-live="polite"></p>
       <div class="actions">
+        <button class="action" type="button" data-copy-png aria-label="Copy card as PNG">Copy PNG</button>
         <button class="action" type="button" data-prev>← Previous</button>
         <button class="action" type="button" data-next>Next →</button>
       </div>
+      <p class="copy-status" role="status"></p>
     </footer>
   </main>
 
@@ -376,6 +383,8 @@
     const previous = footer.querySelector("[data-prev]");
     const next = footer.querySelector("[data-next]");
     const position = footer.querySelector(".position");
+    const copyButton = footer.querySelector("[data-copy-png]");
+    const copyStatus = footer.querySelector(".copy-status");
     let active = -1;
 
     function selectSlide(index, updateURL) {
@@ -418,6 +427,84 @@
       goTo(active + 1);
       if (next.disabled) previous.focus({preventScroll: true});
     });
+
+    async function cardPNG(slide) {
+      const {width, height} = slide.getBoundingClientRect();
+      const card = slide.cloneNode(true);
+      Object.assign(card.style, {width: width + "px", height: height + "px", minHeight: "0"});
+      const content = document.createElement("body");
+      content.style.background = "transparent";
+      // Firefox can render incorrect system-font glyphs in SVG images on macOS.
+      content.style.fontFamily = "Arial, sans-serif";
+      content.append(document.querySelector("head style").cloneNode(true), card);
+
+      const covers = [...card.querySelectorAll("img")];
+      await Promise.all(covers.map(async img => {
+        const response = await fetch(img.src, {mode: "same-origin"});
+        if (!response.ok) throw new Error("Could not load cover art");
+        const cover = await response.blob();
+        img.removeAttribute("loading");
+        img.src = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(cover);
+        });
+        await img.decode();
+      }));
+
+      // Keep the gallery viewport for media queries, then crop to the card.
+      const markup = new XMLSerializer().serializeToString(content);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${innerWidth}" height="${Math.max(innerHeight, Math.ceil(height))}">
+        <foreignObject width="${width}" height="${height}">${markup}</foreignObject>
+      </svg>`;
+      const image = new Image();
+      image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      await image.decode();
+
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(width * 2);
+      canvas.height = Math.ceil(height * 2);
+      const context = canvas.getContext("2d");
+      context.scale(2, 2);
+      context.drawImage(image, 0, 0);
+      if (covers.length) {
+        // WebKit can paint embedded covers after the SVG's first draw.
+        await new Promise(resolve => setTimeout(resolve, 80));
+        context.clearRect(0, 0, width, height);
+        context.drawImage(image, 0, 0);
+      }
+      return new Promise((resolve, reject) => {
+        canvas.toBlob(png => png ? resolve(png) : reject(new Error("Could not create a PNG")), "image/png");
+      });
+    }
+
+    if (!navigator.clipboard?.write || !window.ClipboardItem) {
+      copyButton.disabled = true;
+      copyButton.title = "Copy PNG requires clipboard access over HTTPS or localhost.";
+    }
+    copyButton.addEventListener("click", async () => {
+      if (copyButton.hasAttribute("aria-disabled")) return;
+      copyButton.setAttribute("aria-disabled", "true");
+      copyButton.textContent = "Copying…";
+      copyStatus.textContent = "Copying card.";
+      const png = cardPNG(slides[active]);
+      try {
+        // Start the clipboard write while the click still grants permission.
+        await Promise.all([png, navigator.clipboard.write([new ClipboardItem({"image/png": png})])]);
+        copyButton.textContent = "Copied";
+        copyStatus.textContent = "Card copied as PNG.";
+      } catch {
+        copyButton.textContent = "Copy failed";
+        copyStatus.textContent = "Could not copy the card. Try again.";
+      } finally {
+        setTimeout(() => {
+          copyButton.textContent = "Copy PNG";
+          copyButton.removeAttribute("aria-disabled");
+        }, 1800);
+      }
+    });
+
     deck.addEventListener("keydown", event => {
       if (event.target !== deck || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
       event.preventDefault();

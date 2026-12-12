@@ -164,6 +164,8 @@ The CSV columns are `section,key,value,rank,name,artist_name,plays`. Report fiel
 
 The HTML report is an English horizontal gallery of portrait cards with a recap, artist, track and album rankings, and monthly activity. The recap headlines total recorded plays and pairs the leading album or track cover with a blue vinyl illustration. Each ranking card shows the first ten entries in export order, or all entries when there are fewer than ten. Equal play counts share a displayed rank. JSON and CSV include all stored ranking entries. The featured track and ranked albums display stored cover art when available. The activity card highlights the busiest month and shows counts from January through November as columns on wider screens and horizontal bars on narrow screens.
 
+Copy PNG copies the active card to the clipboard in browsers that support PNG clipboard writes over HTTPS or localhost. The image includes the card's artwork and selected month, when applicable. The browser renders the image locally.
+
 ## Storage
 
 Open the database in a writable local data directory. Enable WAL and turn on foreign key enforcement for each connection. Register `ext/uuid` on every connection with `driver.Open(dsn, uuid.Register)`.
