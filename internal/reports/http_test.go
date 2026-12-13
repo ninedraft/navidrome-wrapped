@@ -91,11 +91,13 @@ func TestPrivateReports(t *testing.T) {
 	emptyID := upload("pat", empty)
 	sharedID := upload("quinn", withCovers)
 	tieID := upload("tie", `{
-		"timezone":"UTC","first_play":"2026-01-01T00:00:00Z","total_plays":80,"unique_tracks":11,"unresolved_plays":0,
-		"monthly_plays":[40,40,0,0,0,0,0,0,0,0,0,0],
-		"top_tracks":[{"name":"North","plays":12},{"name":"East","plays":11},{"name":"South","plays":10},
+		"timezone":"UTC","first_play":"2026-01-01T00:00:00Z","total_plays":90,"unique_tracks":20,"unresolved_plays":0,
+		"monthly_plays":[45,45,0,0,0,0,0,0,0,0,0,0],
+		"top_tracks":[{"name":"North","plays":13},{"name":"East","plays":11},{"name":"South","plays":10},
 			{"name":"West","plays":9},{"name":"Up","plays":8},{"name":"Down","plays":7},
-			{"name":"A","plays":6},{"name":"B","plays":5},{"name":"C","plays":4},{"name":"D","plays":4},{"name":"E","plays":4}],
+			{"name":"A","plays":6},{"name":"B","plays":5},{"name":"C","plays":4},{"name":"D","plays":4},{"name":"E","plays":4},
+			{"name":"F","plays":1},{"name":"G","plays":1},{"name":"H","plays":1},{"name":"I","plays":1},
+			{"name":"J","plays":1},{"name":"K","plays":1},{"name":"L","plays":1},{"name":"M","plays":1},{"name":"N","plays":1}],
 		"top_artists":[],"top_albums":[]
 	}`)
 
@@ -114,6 +116,84 @@ func TestPrivateReports(t *testing.T) {
 	}
 	exportBase := "/api/v1/reports/" + ownerID + "/2026/"
 	overviewPath := "/wrapped/" + ownerID + "/2026"
+	t.Run("stored snapshots", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			id                        string
+			first                     any
+			total, unique, unresolved int
+			rankings                  []string
+		}{
+			{ownerID, cutoff.UnixMilli() - 1, 4, 3, 1, []string{
+				`album|1|Routes||3`, `artist|1|Signals, "The"||3`,
+				`genre|1|Rock & Roll||3`, `genre|2|Folk||2`,
+				`track|1|North, "Live"|Signals, "The"|2`, `track|2|=2+2| +1|1`,
+			}},
+			{emptyID, nil, 0, 0, 0, nil},
+		} {
+			var version, year, total, unique, unresolved int
+			var generated int64
+			var timezone string
+			var first any
+			err := pool.QueryRowContext(t.Context(), `SELECT schema_version, year, generated_at_unix, timezone, first_play_unix, total_plays, unique_tracks, unresolved_plays FROM reports WHERE listener_uuid = ? AND year = 2026`, tc.id).Scan(&version, &year, &generated, &timezone, &first, &total, &unique, &unresolved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if version != 1 || year != 2026 || generated != cutoff.UnixMilli() || timezone != "UTC" || first != tc.first || total != tc.total || unique != tc.unique || unresolved != tc.unresolved {
+				t.Errorf("stored header for %s: %d %d %d %s %v %d %d %d", tc.id, version, year, generated, timezone, first, total, unique, unresolved)
+			}
+			rows, err := pool.QueryContext(t.Context(), `SELECT month, plays FROM report_months WHERE listener_uuid = ? AND year = 2026 ORDER BY month`, tc.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			month := 0
+			for rows.Next() {
+				var gotMonth, plays int
+				if err := rows.Scan(&gotMonth, &plays); err != nil {
+					t.Fatal(err)
+				}
+				month++
+				want := 0
+				if month == 11 {
+					want = tc.total
+				}
+				if gotMonth != month || plays != want {
+					t.Errorf("stored month %d: got %d plays %d, want %d", month, gotMonth, plays, want)
+				}
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			if err := rows.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if month != 12 {
+				t.Errorf("stored month count = %d, want 12", month)
+			}
+			rows, err = pool.QueryContext(t.Context(), `SELECT kind, rank, name, coalesce(artist_name, ''), plays FROM report_rankings WHERE listener_uuid = ? AND year = 2026 ORDER BY kind, rank`, tc.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for rows.Next() {
+				var kind, name, artist string
+				var rank, plays int
+				if err := rows.Scan(&kind, &rank, &name, &artist, &plays); err != nil {
+					t.Fatal(err)
+				}
+				got = append(got, fmt.Sprintf("%s|%d|%s|%s|%d", kind, rank, name, artist, plays))
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			if err := rows.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got, tc.rankings) {
+				t.Errorf("stored rankings = %q, want %q", got, tc.rankings)
+			}
+		}
+	})
 	t.Run("access", func(t *testing.T) {
 		t.Parallel()
 
@@ -193,15 +273,15 @@ func TestPrivateReports(t *testing.T) {
 			t.Error("overview should show the first ten entries in export order, with two entries sharing rank 9")
 		}
 		tieExport := "/api/v1/reports/" + tieID + "/2026/"
-		if body := get(t, tieExport+"report.json", http.StatusOK, "tie").Body.String(); !strings.Contains(body, `"name":"E"`) {
-			t.Error("JSON export should include the eleventh track")
+		if body := get(t, tieExport+"report.json", http.StatusOK, "tie").Body.String(); !strings.Contains(body, `"name":"N"`) {
+			t.Error("JSON export should include the twentieth track")
 		}
-		if body := get(t, tieExport+"report.csv", http.StatusOK, "tie").Body.String(); !strings.Contains(body, "track,,,11,E,,4\n") {
-			t.Error("CSV export should include the eleventh track")
+		if body := get(t, tieExport+"report.csv", http.StatusOK, "tie").Body.String(); !strings.Contains(body, "track,,,20,N,,1\n") {
+			t.Error("CSV export should include the twentieth track")
 		}
 		tracks := readCSVZip(t, get(t, tieExport+"report.zip", http.StatusOK, "tie"))["top_tracks.csv"]
-		if len(tracks) != 12 || !slices.Equal(tracks[11], []string{"11", "E", "", "4"}) {
-			t.Errorf("CSV ZIP should include the eleventh track at its stored rank: %q", tracks)
+		if len(tracks) != 21 || !slices.Equal(tracks[20], []string{"20", "N", "", "1"}) {
+			t.Errorf("CSV ZIP should include the twentieth track at its stored rank: %q", tracks)
 		}
 		for _, want := range []string{"January · Tied for busiest month", `data-month="February" data-peak`} {
 			if !strings.Contains(html, want) {
