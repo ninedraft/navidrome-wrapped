@@ -79,9 +79,13 @@ func resolveTracks(match func([]types.SongRef, host.MatchOptions) ([]*types.Trac
 	return tracks, nil
 }
 
+func trimmedConfig(getConfig func(string) (string, bool), key string) string {
+	value, _ := getConfig(key)
+	return strings.TrimSpace(value)
+}
+
 func reportLocation(getConfig func(string) (string, bool)) (*time.Location, error) {
-	value, _ := getConfig("report_timezone")
-	zone := cmp.Or(strings.TrimSpace(value), "UTC")
+	zone := cmp.Or(trimmedConfig(getConfig, "report_timezone"), "UTC")
 	if zone == "Local" {
 		return nil, errors.New("report_timezone must be an IANA timezone name")
 	}
@@ -99,8 +103,7 @@ func selectReportYear(getConfig func(string) (string, bool), scheduleID string, 
 	}
 	year := now.In(location).Year()
 	if scheduleID == onLoadScheduleID {
-		value, _ := getConfig("report_year")
-		if override := strings.TrimSpace(value); override != "" {
+		if override := trimmedConfig(getConfig, "report_year"); override != "" {
 			parsed, err := strconv.Atoi(override)
 			if err != nil || parsed < 1 || parsed > year {
 				return 0, fmt.Errorf("report_year must be an integer between 1 and %d", year)
@@ -112,12 +115,7 @@ func selectReportYear(getConfig func(string) (string, bool), scheduleID string, 
 }
 
 func resolveRefresh(getConfig func(string) (string, bool), year int, started time.Time) (refreshSettings, error) {
-	config := func(key string) string {
-		value, _ := getConfig(key)
-		return strings.TrimSpace(value)
-	}
-
-	ingestURL := config("ingest_url")
+	ingestURL := trimmedConfig(getConfig, "ingest_url")
 	endpoint, err := url.Parse(ingestURL)
 	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil || strings.Contains(ingestURL, "#") {
 		return refreshSettings{}, errors.New("ingest_url must be a full URL without user info or a fragment")
@@ -130,7 +128,7 @@ func resolveRefresh(getConfig func(string) (string, bool), year int, started tim
 	if !synology && endpoint.Scheme != "https" {
 		return refreshSettings{}, errors.New("ingest_url must use HTTPS")
 	}
-	token := config("ingest_token")
+	token := trimmedConfig(getConfig, "ingest_token")
 	if token == "" || strings.ContainsAny(token, "\r\n") {
 		return refreshSettings{}, errors.New("ingest_token must contain a nonempty single-line token")
 	}
