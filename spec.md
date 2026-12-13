@@ -7,6 +7,8 @@ Yearly listening reports for Navidrome v0.65.0. A Go WASM plugin builds reports.
 - The admin records opt-in through Navidrome's per-user plugin assignments. Read each assigned listener's history with `ScrobbleRetriever`. Navidrome must have scrobble history enabled. History can predate the plugin and can be incomplete. [Navidrome Users API](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#users)
 - Count plays from January 1 at midnight through an exclusive end. Use the earlier of December 1 at midnight and collection start rounded down to a whole second. Use the report timezone for calendar boundaries and convert the exclusive end to the retriever's inclusive Unix-second bound.
 - Resolve distinct media file IDs in batches of up to 100 with `Matcher`, scoped to the listener. Grant the plugin access to the libraries whose track metadata it should use. A successful lookup with no matching track counts as unresolved. Publish after all history pages and metadata lookups succeed, even if the scan finds zero plays. On a fetch or lookup error, including a Matcher result count that differs from the batch size, keep that listener's last snapshot and continue with the other listeners. [Navidrome Matcher API](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#matcher)
+- Estimate duration from the current matched track metadata already fetched by `Matcher`; no extra host calls are needed. The pinned PDK exposes [`Track.Duration` as float64 seconds](https://github.com/navidrome/navidrome/blob/b2debbb31c4c75cfede0c9f757c1abd03de476d4/plugins/pdk/go/types/types.go) and [`ScrobbleRef` has only ID, media file ID and submission time](https://github.com/navidrome/navidrome/blob/b2debbb31c4c75cfede0c9f757c1abd03de476d4/plugins/pdk/go/host/nd_host_scrobbleretriever.go); it does not measure playback time. Convert positive finite seconds to the nearest integer millisecond; values that round to zero or cannot fit in a signed 64-bit integer are unknown. Guard sums against overflow and fail the refresh rather than wrap or silently saturate.
+- Add the nominal track duration once per resolved scrobble with valid duration. Attribute the full duration to its submission month in the report timezone, without splitting at month boundaries. Album totals sum the played tracks, not album length times plays. Unresolved tracks and invalid or missing durations contribute plays but no known duration. These are estimates based on current metadata, not actual listening time.
 - Refresh on plugin load and nightly at 04:00 server time. Select the current year in the report timezone by default. The first successful refresh at or after the December 1 cutoff covers the full window.
 - Disable and re-enable the plugin to refresh on demand. To regenerate a past year, set the optional `report_year` before re-enabling, then clear it after the backfill. On-load refreshes accept years from 1 through the current year in the report timezone. Nightly runs use the current year.
 - The scheduler callback has 30 seconds to enqueue one job per assigned listener for the selected year. Navidrome persists jobs in SQLite with only the username and year in the payload. One worker rechecks opt-in and reads the current plugin settings before collecting. [Navidrome task queue](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#task)
@@ -75,12 +77,16 @@ curl -i 'https://wrapped.example.com/api/v1/reports' \
     "unique_tracks": 1,
     "unresolved_plays": 0,
     "monthly_plays": [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    "top_tracks": [{"name": "Northbound", "artist_name": "The Signals", "plays": 3}],
+    "monthly_duration_ms": [600000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "monthly_duration_known_plays": [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "top_tracks": [{"name": "Northbound", "artist_name": "The Signals", "plays": 3, "duration_ms": 600000, "duration_known_plays": 3}],
     "top_artists": [{"name": "The Signals", "plays": 3}],
     "top_albums": [{
       "name": "Night Routes",
       "artist_name": "The Signals",
       "plays": 3,
+      "duration_ms": 600000,
+      "duration_known_plays": 3,
       "cover_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="
     }]
   }
@@ -119,6 +125,10 @@ The service builds this JSON export envelope from the stored rows.
         "timezone", "first_play", "total_plays", "unique_tracks", "unresolved_plays",
         "monthly_plays", "top_tracks", "top_artists", "top_albums"
       ],
+      "dependentRequired": {
+        "monthly_duration_ms": ["monthly_duration_known_plays"],
+        "monthly_duration_known_plays": ["monthly_duration_ms"]
+      },
       "properties": {
         "timezone": { "type": "string", "minLength": 1 },
         "first_play": { "type": ["string", "null"], "format": "date-time" },
@@ -131,20 +141,26 @@ The service builds this JSON export envelope from the stored rows.
           "maxItems": 12,
           "items": { "type": "integer", "minimum": 0 }
         },
+        "monthly_duration_ms": { "$ref": "#/$defs/monthlyDuration" },
+        "monthly_duration_known_plays": { "$ref": "#/$defs/monthlyDuration" },
         "top_tracks": { "$ref": "#/$defs/ranking" },
         "top_artists": {
           "$ref": "#/$defs/ranking",
-          "items": { "properties": { "artist_name": false } }
+          "items": { "properties": { "artist_name": false, "duration_ms": false, "duration_known_plays": false } }
         },
         "top_albums": { "$ref": "#/$defs/ranking" },
         "top_genres": {
           "$ref": "#/$defs/ranking",
-          "items": { "properties": { "name": { "minLength": 1 }, "artist_name": false } }
+          "items": { "properties": { "name": { "minLength": 1 }, "artist_name": false, "duration_ms": false, "duration_known_plays": false } }
         }
       }
     }
   },
   "$defs": {
+    "monthlyDuration": {
+      "type": "array", "minItems": 12, "maxItems": 12,
+      "items": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 }
+    },
     "ranking": {
       "type": "array",
       "maxItems": 20,
@@ -152,10 +168,16 @@ The service builds this JSON export envelope from the stored rows.
         "type": "object",
         "additionalProperties": false,
         "required": ["name", "plays"],
+        "dependentRequired": {
+          "duration_ms": ["duration_known_plays"],
+          "duration_known_plays": ["duration_ms"]
+        },
         "properties": {
           "name": { "type": "string" },
           "plays": { "type": "integer", "minimum": 1 },
-          "artist_name": { "type": "string" }
+          "artist_name": { "type": "string" },
+          "duration_ms": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 },
+          "duration_known_plays": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 }
         }
       }
     }
@@ -164,6 +186,10 @@ The service builds this JSON export envelope from the stored rows.
 ```
 
 `generated_at` and `first_play` use RFC 3339 in UTC. Generation times range from the Unix epoch through the end of 9999 in UTC. `first_play` is `null` when unavailable. `monthly_plays` runs from January through December, with December always zero. Ranking arrays use stored rank order, with empty arrays for empty rankings. Include `artist_name` for tracks and albums when available.
+
+Duration fields are optional paired additions to schema v1: `monthly_duration_ms` and `monthly_duration_known_plays` each contain 12 January–December integers, and track/album entries may contain `duration_ms` and `duration_known_plays`. Artist and genre entries must not contain duration fields. The known count is the number of plays with valid duration metadata, and the milliseconds sum only those plays. An absent pair means legacy unknown; both zero on a bucket with plays means no known duration. A zero-play month is known zero when the pair is present. For example, 3 plays with `duration_ms: 400000` and `duration_known_plays: 2` estimate 400 seconds for two known plays, not all three. A pair with known count equal to plays covers all plays, but remains an estimate.
+
+Deploy the updated service before the updated plugin: older strict v1 decoders reject the additional fields. Updated services accept old uploads and retain unknown values for old snapshots.
 
 `top_genres` is optional and omitted from exports with no genre rows. Genre names must be nonblank and unique after trimming and lowercasing. Each genre count is bounded by the resolved play count. The sum can exceed that count because tracks can have multiple genre tags.
 
@@ -180,17 +206,21 @@ The archive contains six files at its root. Each starts with a header row, inclu
 | File | Columns |
 | --- | --- |
 | `summary.csv` | `key,value` |
-| `monthly_plays.csv` | `month,plays` |
-| `top_tracks.csv` | `rank,name,artist_name,plays` |
+| `monthly_plays.csv` | `month,plays,duration_ms,duration_known_plays` |
+| `top_tracks.csv` | `rank,name,artist_name,plays,duration_ms,duration_known_plays` |
 | `top_artists.csv` | `rank,name,plays` |
-| `top_albums.csv` | `rank,name,artist_name,plays` |
+| `top_albums.csv` | `rank,name,artist_name,plays,duration_ms,duration_known_plays` |
 | `top_genres.csv` | `rank,name,plays` |
+
+In these three datasets, absent legacy duration pairs are blank and present zeros are numeric `0`; for example `1,3,400000,2` represents a partial monthly estimate, while `2,0,0,0` represents a known zero-play month. The seven-column `report.csv` stays unchanged and does not include durations.
 
 The archive uses the same summary keys, timestamp and formula-escaping rules as the CSV export. Monthly rows are ordered from 1 through 12, with December at zero. Ranking rows use stored one-based ranks, including entries beyond the ten shown on the cards.
 
 ## Cards
 
 The HTML report is an English horizontal gallery of portrait cards with a recap, artist, track, album and genre rankings, and monthly activity. The recap headlines total recorded plays and pairs the leading album or track cover with a blue vinyl illustration. Each ranking card shows the first ten entries in export order, or all entries when there are fewer than ten. Equal play counts share a displayed rank. JSON and CSV include all stored ranking entries. The featured track and ranked albums display stored cover art when available. The Genres card highlights the leading genre and shows bars scaled to its play count. Reports with no stored genre rows show an empty state. The activity card highlights the busiest month and shows counts from January through November as columns on wider screens and horizontal bars on narrow screens.
+
+Track and album cards show play counts alongside estimated duration and known-play coverage. The activity card shows the same for the selected month while retaining play-count-based bars and peak selection. Label partial estimates as covering only the known plays; show unknown when a nonempty bucket has no known duration or its pair is absent. A zero-play month with a present zero pair is known zero. Never present these estimates as measured listening time.
 
 Copy PNG copies the active card to the clipboard in browsers that support PNG clipboard writes over HTTPS or localhost. The image includes the card's artwork and selected month, when applicable. The browser renders the image locally.
 
@@ -222,6 +252,8 @@ CREATE TABLE report_months (
     year          INTEGER NOT NULL,
     month         INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
     plays         INTEGER NOT NULL CHECK (plays >= 0),
+    duration_ms INTEGER,
+    duration_known_plays INTEGER,
     PRIMARY KEY (listener_uuid, year, month),
     FOREIGN KEY (listener_uuid, year) REFERENCES reports (listener_uuid, year) ON DELETE CASCADE
 ) STRICT;
@@ -240,6 +272,8 @@ CREATE TABLE report_rankings (
     name          TEXT    NOT NULL,
     artist_name   TEXT,
     plays         INTEGER NOT NULL CHECK (plays > 0),
+    duration_ms INTEGER,
+    duration_known_plays INTEGER,
     cover_blob_id BLOB    REFERENCES blobs (id),
     CHECK (cover_blob_id IS NULL OR kind IN ('track', 'album')),
     PRIMARY KEY (listener_uuid, year, kind, rank),
@@ -250,6 +284,8 @@ CREATE INDEX report_rankings_cover_blob_idx ON report_rankings (cover_blob_id);
 ```
 
 Use `NULL` for an unavailable first play. Validate monthly counts in the report timezone. Require every nonzero month to intersect the collection window and any known first play to fall within both the window and the earliest nonzero month. Require monthly counts to sum to total plays, December to be zero, and ranks to follow play count.
+
+Store duration pairs as nullable INTEGER columns on months and rankings; legacy rows retain NULL pairs. For each present pair require nonnegative signed 64-bit integers, known plays no greater than plays, zero milliseconds exactly when known plays is zero, and positive milliseconds otherwise. Require both monthly arrays together, 12 entries each, and zero durations and known counts in December and outside-window months. Reject incomplete pairs and duration fields on artists or genres. When ranking duration data is present, require monthly duration data and bound the sums of track and album known counts and milliseconds separately by the corresponding monthly totals; top-20 truncation means equality is not required. Check all sums for overflow. Store duration fields atomically with the rest of the snapshot, including on replacement; a retry or stale upload must preserve the newer snapshot.
 
 Before any writes, reject uploads whose `generated_at` exceeds the service clock plus five minutes. Accept the boundary and store generation times as Unix milliseconds. After validation, look up the stored generation for the listener and year. Return `204` for equal or older generations before normalizing covers. Normalize covers outside the write transaction, then resolve the listener and conditionally upsert the report in one transaction. Replace its month and ranking rows only if the report is new or its generation time is strictly newer at the time of the upsert. Read the report and its child rows in one read transaction for pages and exports.
 
