@@ -13,15 +13,52 @@ import (
 var overviewHTML string
 
 var overview = template.Must(template.New("overview").Funcs(template.FuncMap{
-	"activity": overviewActivityFor,
-	"number":   overviewNumber,
-	"percent":  overviewPercent,
-	"topRanks": overviewTopRanks,
+	"activity":     overviewActivityFor,
+	"rankDuration": overviewRankDuration,
+	"number":       overviewNumber,
+	"percent":      overviewPercent,
+	"topRanks":     overviewTopRanks,
 }).Parse(overviewHTML))
 
 type overviewRank struct {
 	ranking
 	Place int
+}
+
+// overviewRankDuration describes estimates and their coverage without treating
+// legacy or missing metadata as a zero-length recording.
+func overviewRankDuration(entry overviewRank) string {
+	if entry.DurationMS == nil || entry.DurationKnownPlays == nil || *entry.DurationKnownPlays == 0 {
+		return "Duration unavailable"
+	}
+	label := "Estimated " + overviewDuration(*entry.DurationMS)
+	if *entry.DurationKnownPlays < entry.Plays {
+		label += " (" + overviewNumber(*entry.DurationKnownPlays) + " of " + overviewNumber(entry.Plays) + " plays)"
+	}
+	return label
+}
+
+// Round to the nearest second, with half seconds rounded up. Hours do not wrap.
+func overviewDuration(ms int64) string {
+	seconds := ms / 1000
+	if ms%1000 >= 500 {
+		seconds++
+	}
+	hours, minutes, seconds := seconds/3600, seconds%3600/60, seconds%60
+	if hours > 0 {
+		label := strconv.FormatInt(hours, 10) + "h"
+		if minutes > 0 {
+			label += " " + strconv.FormatInt(minutes, 10) + "m"
+		}
+		if seconds > 0 {
+			label += " " + strconv.FormatInt(seconds, 10) + "s"
+		}
+		return label
+	}
+	if minutes > 0 {
+		return strconv.FormatInt(minutes, 10) + "m " + strconv.FormatInt(seconds, 10) + "s"
+	}
+	return strconv.FormatInt(seconds, 10) + "s"
 }
 
 func overviewTopRanks(ranks []ranking) []overviewRank {

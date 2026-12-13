@@ -119,6 +119,8 @@
     .rank-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .9rem; font-weight: 650; line-height: 1.22 }
     .rank-copy small { color: var(--muted); font-size: .8rem; font-weight: 450 }
     .rank-line > strong { min-width: 3ch; text-align: end; font-size: .85rem; line-height: 1.22 }
+    .rank-duration { display: block; color: var(--muted); font-size: .72rem; font-weight: 450; line-height: 1.2 }
+    .rank-stats { text-align: end; flex-shrink: 0 }
     .rank-bar { display: block; height: .22rem; margin-block-start: .22rem; border-radius: 1rem; background: #3c4656; overflow: hidden }
     .rank-bar::before { content: ""; display: block; width: var(--fill); height: 100%; background: var(--blue) }
     :is(#artists .rank-list, #genres .rank-list, .album-list):has(> li:nth-child(5)) {
@@ -309,14 +311,14 @@
                   <h3>{{.Name}}</h3>
                   <p class="feature-meta">
                     {{with .ArtistName}}<span class="subtle">{{.}}</span>{{end}}
-                    <strong class="feature-stat">{{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}</strong>
+                    <strong class="feature-stat">{{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}<span class="rank-duration">{{rankDuration .}}</span></strong>
                   </p>
                 </div>
               </div>
               {{else}}
               <div class="rank-line">
                 <span class="rank-copy">{{.Name}}{{with .ArtistName}} <small>· {{.}}</small>{{end}}</span>
-                <strong>{{number .Plays}}</strong>
+                <strong class="rank-stats">{{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}<span class="rank-duration">{{rankDuration .}}</span></strong>
               </div>
               {{end}}
             </li>
@@ -342,7 +344,7 @@
               <span class="album-rank">#{{.Place}}</span>
               {{template "cover" (and .CoverDigest (print $base "covers/" .CoverDigest))}}
               <div><h3>{{.Name}}</h3>{{with .ArtistName}} <p class="subtle">· {{.}}</p>{{end}}</div>
-              <strong class="album-plays">{{number .Plays}}</strong>
+              <strong class="album-plays">{{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}<span class="rank-duration">{{rankDuration .}}</span></strong>
             </li>
           {{end}}
         </ol>

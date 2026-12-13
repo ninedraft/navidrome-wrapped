@@ -62,6 +62,16 @@ func TestDurationExports(t *testing.T) {
 		mux.ServeHTTP(res, req)
 		return res
 	}
+	pageReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/wrapped/"+id+"/2026", nil)
+	pageReq.Header.Set("Remote-User", "duration")
+	page := httptest.NewRecorder()
+	mux.ServeHTTP(page, pageReq)
+	if page.Code != http.StatusOK || strings.Count(page.Body.String(), "Duration unavailable") != 10 || !strings.Contains(page.Body.String(), "Estimated 6m 40s (1 of 2 plays)") {
+		t.Errorf("unexpected ranking duration labels: status %d", page.Code)
+	}
+	if strings.Contains(page.Body.String(), ">track 11<") {
+		t.Error("track card must be limited to ten rankings")
+	}
 	res = get("report.json", "duration")
 	if res.Code != http.StatusOK {
 		t.Fatalf("JSON: %d", res.Code)
@@ -98,5 +108,64 @@ func TestDurationExports(t *testing.T) {
 	}
 	if res := get("report.zip", "someone-else"); res.Code != http.StatusNotFound {
 		t.Errorf("other owner: %d", res.Code)
+	}
+}
+
+func TestRankingDurationLabels(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, fields, monthly, want string
+	}{
+		{"legacy", "", "", "Duration unavailable"},
+		{"unknown", `,"duration_ms":0,"duration_known_plays":0`, `,"monthly_duration_ms":[0,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_known_plays":[0,0,0,0,0,0,0,0,0,0,0,0]`, "Duration unavailable"},
+		{"partial", `,"duration_ms":200499,"duration_known_plays":1`, `,"monthly_duration_ms":[200499,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_known_plays":[1,0,0,0,0,0,0,0,0,0,0,0]`, "Estimated 3m 20s (1 of 2 plays)"},
+		{"round up", `,"duration_ms":200500,"duration_known_plays":2`, `,"monthly_duration_ms":[200500,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_known_plays":[2,0,0,0,0,0,0,0,0,0,0,0]`, "Estimated 3m 21s"},
+		{"long", `,"duration_ms":122700000,"duration_known_plays":2`, `,"monthly_duration_ms":[122700000,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_known_plays":[2,0,0,0,0,0,0,0,0,0,0,0]`, "Estimated 34h 5m"},
+		{"subsecond", `,"duration_ms":1,"duration_known_plays":2`, `,"monthly_duration_ms":[1,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_known_plays":[2,0,0,0,0,0,0,0,0,0,0,0]`, "Estimated 0s"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pool := testdb.Open(t)
+			q, err := db.Prepare(t.Context(), pool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := q.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			mux := http.NewServeMux()
+			ingest.Register(mux, pool, []byte("test-token"), func() time.Time { return time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC) })
+			identity, err := auth.New("proxy", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			reports.Register(mux, pool, q, identity)
+			entry := fmt.Sprintf(`{"name":"A very long title with a sparse ranking","plays":2%s}`, tc.fields)
+			body := fmt.Sprintf(`{"navidrome_username":"listener","schema_version":1,"year":2026,"generated_at":"2026-12-01T00:00:00Z","report":{"timezone":"UTC","first_play":"2026-01-01T00:00:00Z","total_plays":2,"unique_tracks":1,"unresolved_plays":0,"monthly_plays":[2,0,0,0,0,0,0,0,0,0,0,0]%s,"top_tracks":[%s],"top_artists":[],"top_albums":[%s]}}`, tc.monthly, entry, entry)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/reports", strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer test-token")
+			req.Header.Set("Content-Type", "application/json")
+			res := httptest.NewRecorder()
+			mux.ServeHTTP(res, req)
+			if res.Code != http.StatusNoContent {
+				t.Fatalf("upload: %d %s", res.Code, res.Body)
+			}
+			id, err := q.GetListenerUUID(t.Context(), "listener")
+			if err != nil {
+				t.Fatal(err)
+			}
+			req = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/wrapped/"+id+"/2026", nil)
+			req.Header.Set("Remote-User", "listener")
+			res = httptest.NewRecorder()
+			mux.ServeHTTP(res, req)
+			if res.Code != http.StatusOK {
+				t.Fatalf("page: %d %s", res.Code, res.Body)
+			}
+			if count := strings.Count(res.Body.String(), tc.want); count != 2 {
+				t.Errorf("label %q appears %d times, want track and album", tc.want, count)
+			}
+		})
 	}
 }
