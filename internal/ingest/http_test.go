@@ -449,6 +449,20 @@ func TestUploadCoverReplacement(t *testing.T) {
 	if err != nil || blob.Mimetype != "image/png" || !bytes.Equal(blob.Blob, shared) {
 		t.Fatalf("shared cover after replacement: MIME %q, bytes %x, error %v", blob.Mimetype, blob.Blob, err)
 	}
+
+	// Replacing the other report removes the final reference to the shared cover.
+	checkUpload(pastYear.Replace(replacement), http.StatusNoContent)
+	checkBlobCount(1)
+	var sharedCount int
+	if err := pool.QueryRowContext(t.Context(), "SELECT count(*) FROM blobs WHERE id = ?", sharedID[:]).Scan(&sharedCount); err != nil {
+		t.Fatal(err)
+	}
+	if sharedCount != 0 {
+		t.Fatal("shared cover remains after its final reference was removed")
+	}
+	if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, latest) {
+		t.Fatal("replacing the other report changed the latest snapshot")
+	}
 }
 
 func TestUploadSnapshotReplacement(t *testing.T) {
