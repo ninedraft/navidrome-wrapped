@@ -12,9 +12,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
-)
 
-const maxUploadBytes = 8 << 20
+	"github.com/ninedraft/navidrome-wrapped/internal/protocol"
+)
 
 // Register adds the authenticated report upload route to mux.
 func Register(mux *http.ServeMux, pool *sql.DB, token []byte, now func() time.Time) {
@@ -35,7 +35,7 @@ func Register(mux *http.ServeMux, pool *sql.DB, token []byte, now func() time.Ti
 			return
 		}
 
-		body := http.MaxBytesReader(w, r.Body, maxUploadBytes)
+		body := http.MaxBytesReader(w, r.Body, protocol.MaxUploadBytes)
 		data, err := io.ReadAll(body)
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			http.Error(w, "report exceeds 8 MiB", http.StatusRequestEntityTooLarge)

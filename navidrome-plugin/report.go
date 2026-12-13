@@ -11,6 +11,7 @@ import (
 
 	"github.com/navidrome/navidrome/plugins/pdk/go/host"
 	"github.com/navidrome/navidrome/plugins/pdk/go/types"
+	"github.com/ninedraft/navidrome-wrapped/internal/protocol"
 )
 
 type reportBody struct {
@@ -85,7 +86,7 @@ func (counts rankingCounts) top() []ranking {
 	entries := slices.SortedFunc(maps.Values(counts), func(a, b ranking) int {
 		return cmp.Or(cmp.Compare(b.Plays, a.Plays), cmp.Compare(a.id, b.id))
 	})
-	return entries[:min(20, len(entries))]
+	return entries[:min(protocol.MaxRankingEntries, len(entries))]
 }
 
 func aggregateReport(settings refreshSettings, scrobbles []host.ScrobbleRef, resolved map[string]*types.Track) (reportBody, error) {

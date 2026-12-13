@@ -13,11 +13,10 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/plugins/pdk/go/host"
+	"github.com/ninedraft/navidrome-wrapped/internal/protocol"
 )
 
 const (
-	maxUploadBytes     = 8 << 20
-	maxCoverBytes      = 1 << 20
 	coverFieldOverhead = len(`,"cover_base64":""`)
 	// Navidrome v0.65.0 returns the stock placeholder unchanged when a size is requested.
 	placeholderDigest = "273a4dbd61dfbb0a12d5d8ffe780eb7a3d4d000bc9771c5411cc70ae4dfa8a1f"
@@ -43,11 +42,11 @@ func uploadSnapshot(send func(host.HTTPRequest) (*host.HTTPResponse, error), get
 	if err != nil {
 		return fmt.Errorf("encode snapshot: %w", err)
 	}
-	if len(body) > maxUploadBytes {
+	if len(body) > protocol.MaxUploadBytes {
 		return errors.New("snapshot without covers exceeds 8 MiB")
 	}
 
-	remaining := maxUploadBytes - len(body)
+	remaining := protocol.MaxUploadBytes - len(body)
 	addCovers := func(entries []ranking, prefix string) []ranking {
 		entries = slices.Clone(entries)
 		for i := range entries {
@@ -56,7 +55,7 @@ func uploadSnapshot(send func(host.HTTPRequest) (*host.HTTPResponse, error), get
 			}
 			query := url.Values{"id": {prefix + entries[i].id}, "size": {"512"}, "u": {username}}
 			contentType, raw, err := getCover("getCoverArt?" + query.Encode())
-			if err != nil || len(raw) == 0 || len(raw) >= maxCoverBytes || !strings.HasPrefix(contentType, "image/") {
+			if err != nil || len(raw) == 0 || len(raw) >= protocol.MaxCoverBytes || !strings.HasPrefix(contentType, "image/") {
 				continue
 			}
 			cost := coverFieldOverhead + base64.StdEncoding.EncodedLen(len(raw))
@@ -70,12 +69,12 @@ func uploadSnapshot(send func(host.HTTPRequest) (*host.HTTPResponse, error), get
 	}
 	snapshot.Report.TopTracks = addCovers(report.TopTracks, "mf-")
 	snapshot.Report.TopAlbums = addCovers(report.TopAlbums, "al-")
-	if remaining < maxUploadBytes-len(body) {
+	if remaining < protocol.MaxUploadBytes-len(body) {
 		withCovers, err := json.Marshal(snapshot)
 		if err != nil {
 			return fmt.Errorf("encode snapshot with covers: %w", err)
 		}
-		if len(withCovers) <= maxUploadBytes {
+		if len(withCovers) <= protocol.MaxUploadBytes {
 			body = withCovers
 		}
 	}

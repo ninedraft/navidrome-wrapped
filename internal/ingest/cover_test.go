@@ -35,7 +35,7 @@ func TestNormalizeCover(t *testing.T) {
 		noisy.Pix[i+3] = 255
 	}
 	pngFile := encodeTestPNG(t, noisy)
-	if len(pngFile) <= maxCoverOutputBytes || len(pngFile) >= maxCoverInputBytes {
+	if len(pngFile) <= maxCoverOutputBytes || len(pngFile) >= 1<<20 {
 		t.Fatalf("PNG fixture has %d bytes, want a valid input needing resize", len(pngFile))
 	}
 	lossyWebP, err := os.ReadFile("testdata/lossy-resize.webp")
@@ -86,7 +86,7 @@ func TestNormalizeCoverOmissions(t *testing.T) {
 
 	smallImage := image.NewGray(image.Rect(0, 0, 4, 2))
 	pngFile := encodeTestPNG(t, smallImage)
-	atLimit := make([]byte, maxCoverInputBytes)
+	atLimit := make([]byte, 1<<20)
 	copy(atLimit, pngFile)
 	var gifFile bytes.Buffer
 	if err := gif.Encode(&gifFile, smallImage, nil); err != nil {

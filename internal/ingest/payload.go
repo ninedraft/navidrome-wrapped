@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ninedraft/navidrome-wrapped/internal/protocol"
 	"github.com/ninedraft/navidrome-wrapped/internal/reportwindow"
 )
 
@@ -131,7 +132,7 @@ func (upload reportUpload) validate(now time.Time) error {
 	resolved := *r.TotalPlays - *r.UnresolvedPlays
 	for _, group := range r.rankings() {
 		isGenre := group.kind == "genre"
-		if (!isGenre && group.entries == nil) || len(group.entries) > 20 {
+		if (!isGenre && group.entries == nil) || len(group.entries) > protocol.MaxRankingEntries {
 			return fmt.Errorf("%s ranking must be an array of at most 20 entries", group.kind)
 		}
 		previous, remaining := resolved, resolved

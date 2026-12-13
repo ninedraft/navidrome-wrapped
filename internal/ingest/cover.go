@@ -8,11 +8,11 @@ import (
 	"image/png"
 	"strings"
 
+	"github.com/ninedraft/navidrome-wrapped/internal/protocol"
 	_ "golang.org/x/image/webp"
 )
 
 const (
-	maxCoverInputBytes  = 1 << 20
 	maxCoverOutputBytes = 128 << 10
 	maxCoverSide        = 2048
 )
@@ -24,11 +24,11 @@ type normalizedCover struct {
 
 func normalizeCover(encoded string) *normalizedCover {
 	encoded = strings.ReplaceAll(strings.ReplaceAll(encoded, "\r", ""), "\n", "")
-	if len(encoded) > base64.StdEncoding.EncodedLen(maxCoverInputBytes-1) {
+	if len(encoded) > base64.StdEncoding.EncodedLen(protocol.MaxCoverBytes-1) {
 		return nil
 	}
 	raw, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || len(raw) >= maxCoverInputBytes {
+	if err != nil || len(raw) >= protocol.MaxCoverBytes {
 		return nil
 	}
 
