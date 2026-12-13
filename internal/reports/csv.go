@@ -30,9 +30,15 @@ func writeCSV(w io.Writer, data snapshot) error {
 
 func writeCSVZip(w io.Writer, data snapshot) error {
 	r := data.Report
-	months := [][]string{{"month", "plays"}}
+	months := [][]string{{"month", "plays", "duration_ms", "duration_known_plays"}}
 	for i, plays := range r.MonthlyPlays {
-		months = append(months, []string{strconv.Itoa(i + 1), strconv.FormatInt(plays, 10)})
+		row := []string{strconv.Itoa(i + 1), strconv.FormatInt(plays, 10)}
+		if r.MonthlyDurationMS != nil && r.MonthlyDurationKnownPlays != nil {
+			row = append(row, strconv.FormatInt(r.MonthlyDurationMS[i], 10), strconv.FormatInt(r.MonthlyDurationKnownPlays[i], 10))
+		} else {
+			row = append(row, "", "")
+		}
+		months = append(months, row)
 	}
 	type file struct {
 		name string
@@ -47,9 +53,22 @@ func writeCSVZip(w io.Writer, data snapshot) error {
 		if group.withArtist {
 			header = append(header, "artist_name")
 		}
-		rows := [][]string{append(header, "plays")}
+		header = append(header, "plays")
+		withDuration := group.kind == "track" || group.kind == "album"
+		if withDuration {
+			header = append(header, "duration_ms", "duration_known_plays")
+		}
+		rows := [][]string{header}
 		for _, entry := range group.entries {
-			rows = append(rows, csvRankingRow(entry, group.withArtist))
+			row := csvRankingRow(entry, group.withArtist)
+			if withDuration {
+				ms, known := "", ""
+				if entry.DurationMS != nil && entry.DurationKnownPlays != nil {
+					ms, known = strconv.FormatInt(*entry.DurationMS, 10), strconv.FormatInt(*entry.DurationKnownPlays, 10)
+				}
+				row = append(row, ms, known)
+			}
+			rows = append(rows, row)
 		}
 		files = append(files, file{"top_" + group.kind + "s.csv", rows})
 	}

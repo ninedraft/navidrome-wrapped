@@ -280,7 +280,7 @@ func TestPrivateReports(t *testing.T) {
 			t.Error("CSV export should include the twentieth track")
 		}
 		tracks := readCSVZip(t, get(t, tieExport+"report.zip", http.StatusOK, "tie"))["top_tracks.csv"]
-		if len(tracks) != 21 || !slices.Equal(tracks[20], []string{"20", "N", "", "1"}) {
+		if len(tracks) != 21 || !slices.Equal(tracks[20], []string{"20", "N", "", "1", "", ""}) {
 			t.Errorf("CSV ZIP should include the twentieth track at its stored rank: %q", tracks)
 		}
 		for _, want := range []string{"January · Tied for busiest month", `data-month="February" data-peak`} {
@@ -431,10 +431,10 @@ func TestPrivateReports(t *testing.T) {
 					{"unique_tracks", tc.unique},
 					{"unresolved_plays", tc.unresolved},
 				},
-				"monthly_plays.csv": {{"month", "plays"}},
-				"top_tracks.csv":    {{"rank", "name", "artist_name", "plays"}},
+				"monthly_plays.csv": {{"month", "plays", "duration_ms", "duration_known_plays"}},
+				"top_tracks.csv":    {{"rank", "name", "artist_name", "plays", "duration_ms", "duration_known_plays"}},
 				"top_artists.csv":   {{"rank", "name", "plays"}},
-				"top_albums.csv":    {{"rank", "name", "artist_name", "plays"}},
+				"top_albums.csv":    {{"rank", "name", "artist_name", "plays", "duration_ms", "duration_known_plays"}},
 				"top_genres.csv":    {{"rank", "name", "plays"}},
 			}
 			for i := range 12 {
@@ -442,15 +442,15 @@ func TestPrivateReports(t *testing.T) {
 				if month == 11 {
 					plays = tc.total
 				}
-				want["monthly_plays.csv"] = append(want["monthly_plays.csv"], []string{strconv.Itoa(month), plays})
+				want["monthly_plays.csv"] = append(want["monthly_plays.csv"], []string{strconv.Itoa(month), plays, "", ""})
 			}
 			if tc.user == "sam" {
 				want["top_tracks.csv"] = append(want["top_tracks.csv"],
-					[]string{"1", `North, "Live"`, `Signals, "The"`, "2"},
-					[]string{"2", "'=2+2", "' +1", "1"},
+					[]string{"1", `North, "Live"`, `Signals, "The"`, "2", "", ""},
+					[]string{"2", "'=2+2", "' +1", "1", "", ""},
 				)
 				want["top_artists.csv"] = append(want["top_artists.csv"], []string{"1", `Signals, "The"`, "3"})
-				want["top_albums.csv"] = append(want["top_albums.csv"], []string{"1", "Routes", "", "3"})
+				want["top_albums.csv"] = append(want["top_albums.csv"], []string{"1", "Routes", "", "3", "", ""})
 				want["top_genres.csv"] = append(want["top_genres.csv"], []string{"1", "Rock & Roll", "3"}, []string{"2", "Folk", "2"})
 			}
 			if len(got) != len(want) {

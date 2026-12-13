@@ -20,24 +20,28 @@ type snapshot struct {
 }
 
 type report struct {
-	Timezone        string     `json:"timezone"`
-	FirstPlay       *time.Time `json:"first_play"`
-	TotalPlays      int64      `json:"total_plays"`
-	UniqueTracks    int64      `json:"unique_tracks"`
-	UnresolvedPlays int64      `json:"unresolved_plays"`
-	MonthlyPlays    [12]int64  `json:"monthly_plays"`
-	TopTracks       []ranking  `json:"top_tracks"`
-	TopArtists      []ranking  `json:"top_artists"`
-	TopAlbums       []ranking  `json:"top_albums"`
-	TopGenres       []ranking  `json:"top_genres,omitempty"`
+	Timezone                  string     `json:"timezone"`
+	FirstPlay                 *time.Time `json:"first_play"`
+	TotalPlays                int64      `json:"total_plays"`
+	UniqueTracks              int64      `json:"unique_tracks"`
+	UnresolvedPlays           int64      `json:"unresolved_plays"`
+	MonthlyPlays              [12]int64  `json:"monthly_plays"`
+	MonthlyDurationMS         *[12]int64 `json:"monthly_duration_ms,omitzero"`
+	MonthlyDurationKnownPlays *[12]int64 `json:"monthly_duration_known_plays,omitzero"`
+	TopTracks                 []ranking  `json:"top_tracks"`
+	TopArtists                []ranking  `json:"top_artists"`
+	TopAlbums                 []ranking  `json:"top_albums"`
+	TopGenres                 []ranking  `json:"top_genres,omitempty"`
 }
 
 type ranking struct {
-	Name        string  `json:"name"`
-	ArtistName  *string `json:"artist_name,omitzero"`
-	Plays       int64   `json:"plays"`
-	Rank        int64   `json:"-"`
-	CoverDigest string  `json:"-"`
+	Name               string  `json:"name"`
+	ArtistName         *string `json:"artist_name,omitzero"`
+	Plays              int64   `json:"plays"`
+	DurationMS         *int64  `json:"duration_ms,omitzero"`
+	DurationKnownPlays *int64  `json:"duration_known_plays,omitzero"`
+	Rank               int64   `json:"-"`
+	CoverDigest        string  `json:"-"`
 }
 
 type source struct {
@@ -81,9 +85,21 @@ func (s source) load(ctx context.Context, key db.GetReportParams) (snapshot, err
 	}
 	for _, month := range months {
 		r.MonthlyPlays[month.Month-1] = month.Plays
+		if month.DurationMs.Valid && month.DurationKnownPlays.Valid {
+			if r.MonthlyDurationMS == nil {
+				r.MonthlyDurationMS = new([12]int64)
+				r.MonthlyDurationKnownPlays = new([12]int64)
+			}
+			r.MonthlyDurationMS[month.Month-1] = month.DurationMs.Int64
+			r.MonthlyDurationKnownPlays[month.Month-1] = month.DurationKnownPlays.Int64
+		}
 	}
 	for _, row := range rankings {
 		entry := ranking{Name: row.Name, Plays: row.Plays, Rank: row.Rank, CoverDigest: hex.EncodeToString(row.CoverBlobID)}
+		if (row.Kind == "track" || row.Kind == "album") && row.DurationMs.Valid && row.DurationKnownPlays.Valid {
+			entry.DurationMS = new(row.DurationMs.Int64)
+			entry.DurationKnownPlays = new(row.DurationKnownPlays.Int64)
+		}
 		if row.ArtistName.Valid && row.Kind != "artist" {
 			entry.ArtistName = new(row.ArtistName.String)
 		}
