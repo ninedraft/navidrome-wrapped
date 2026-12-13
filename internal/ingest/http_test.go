@@ -77,21 +77,35 @@ func TestUploadHTTPValidation(t *testing.T) {
 	t.Parallel()
 
 	route, pool := newUploadRoute(t)
+	rejected := post(t.Context(), route, validUpload, "", "application/json")
+	if rejected.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized new listener got %d", rejected.Code)
+	}
+	if _, err := db.New(pool).GetListenerUUID(t.Context(), "sam"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("rejected upload created a listener: %v", err)
+	}
+	response := post(t.Context(), route, validUpload, authorization, "application/json")
+	if response.Code != http.StatusNoContent || response.Body.Len() != 0 {
+		t.Fatalf("seed upload got %d: %s", response.Code, response.Body)
+	}
+	q := db.New(pool)
+	initial := readSnapshot(t, q, 2026)
 	for _, tc := range []struct {
 		name, auth, mediaType, body string
 		status                      int
 	}{
-		{"missing authorization", "", "application/json", validUpload, http.StatusUnauthorized},
-		{"wrong token", "Bearer another-token", "application/json", validUpload, http.StatusUnauthorized},
-		{"wrong scheme", "Basic test-token", "application/json", validUpload, http.StatusUnauthorized},
-		{"missing content type", authorization, "", validUpload, http.StatusUnsupportedMediaType},
-		{"wrong content type", authorization, "text/plain", validUpload, http.StatusUnsupportedMediaType},
+		{"missing authorization", "", "application/json", emptyUpload, http.StatusUnauthorized},
+		{"wrong token", "Bearer another-token", "application/json", emptyUpload, http.StatusUnauthorized},
+		{"wrong scheme", "Basic test-token", "application/json", emptyUpload, http.StatusUnauthorized},
+		{"missing content type", authorization, "", emptyUpload, http.StatusUnsupportedMediaType},
+		{"wrong content type", authorization, "text/plain", emptyUpload, http.StatusUnsupportedMediaType},
 		{"malformed JSON", authorization, "application/json", `{"report":`, http.StatusBadRequest},
 		{"null", authorization, "application/json", `null`, http.StatusBadRequest},
 		{"array", authorization, "application/json", `[]`, http.StatusBadRequest},
-		{"two objects", authorization, "application/json", validUpload + validUpload, http.StatusBadRequest},
-		{"trailing data", authorization, "application/json", validUpload + "!", http.StatusBadRequest},
-		{"over size limit", authorization, "application/json", validUpload + strings.Repeat(" ", (8<<20)+1-len(validUpload)), http.StatusRequestEntityTooLarge},
+		{"two objects", authorization, "application/json", emptyUpload + emptyUpload, http.StatusBadRequest},
+		{"trailing data", authorization, "application/json", emptyUpload + "!", http.StatusBadRequest},
+		{"unknown member", authorization, "application/json", strings.Replace(emptyUpload, `"year":2026`, `"year":2026,"unexpected":true`, 1), http.StatusBadRequest},
+		{"over size limit", authorization, "application/json", emptyUpload + strings.Repeat(" ", (8<<20)+1-len(emptyUpload)), http.StatusRequestEntityTooLarge},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			response := post(t.Context(), route, tc.body, tc.auth, tc.mediaType)
@@ -101,15 +115,18 @@ func TestUploadHTTPValidation(t *testing.T) {
 			if tc.status == http.StatusUnauthorized && response.Header().Get("WWW-Authenticate") != "Bearer" {
 				t.Fatal("missing Bearer authentication challenge")
 			}
+			if got := readSnapshot(t, q, 2026); !reflect.DeepEqual(got, initial) {
+				t.Fatalf("rejected upload changed the snapshot: %+v", got)
+			}
 		})
 	}
-	if _, err := db.New(pool).GetListenerUUID(t.Context(), "sam"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("invalid uploads changed listeners: %v", err)
-	}
-	body := validUpload + strings.Repeat(" ", (8<<20)-len(validUpload))
-	response := post(t.Context(), route, body, "bearer test-token", "application/json; charset=utf-8")
+	body := emptyUpload + strings.Repeat(" ", (8<<20)-len(emptyUpload))
+	response = post(t.Context(), route, body, "bearer test-token", "application/json; charset=utf-8")
 	if response.Code != http.StatusNoContent || response.Body.Len() != 0 {
 		t.Fatalf("at size limit got %d: %s", response.Code, response.Body)
+	}
+	if got := readSnapshot(t, q, 2026); got.report.GeneratedAtUnix != 1796097600001 || got.report.TotalPlays != 0 || len(got.rankings) != 0 {
+		t.Fatalf("at size limit failed to replace the snapshot: %+v", got)
 	}
 }
 
