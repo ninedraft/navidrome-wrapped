@@ -84,9 +84,14 @@ func (upload reportUpload) save(ctx context.Context, pool *sql.DB) (err error) {
 		return fmt.Errorf("clear previous report rankings: %w", err)
 	}
 	for i, plays := range report.MonthlyPlays {
-		if err := q.InsertReportMonth(ctx, db.InsertReportMonthParams{
+		month := db.InsertReportMonthParams{
 			ListenerUUID: row.ListenerUUID, Year: row.Year, Month: int64(i + 1), Plays: *plays,
-		}); err != nil {
+		}
+		if report.MonthlyDurationMS.present {
+			month.DurationMs = sql.NullInt64{Int64: *report.MonthlyDurationMS.values[i], Valid: true}
+			month.DurationKnownPlays = sql.NullInt64{Int64: *report.MonthlyDurationKnownPlays.values[i], Valid: true}
+		}
+		if err := q.InsertReportMonth(ctx, month); err != nil {
 			return fmt.Errorf("write report month %d: %w", i+1, err)
 		}
 	}
@@ -96,6 +101,10 @@ func (upload reportUpload) save(ctx context.Context, pool *sql.DB) (err error) {
 				ListenerUUID: row.ListenerUUID, Year: row.Year, Kind: group.kind, Rank: int64(i + 1),
 				Name: *entry.Name, Plays: entry.Plays,
 				ArtistName: sql.NullString{String: entry.ArtistName.value, Valid: entry.ArtistName.present},
+			}
+			if entry.DurationMS.present {
+				ranking.DurationMs = sql.NullInt64{Int64: entry.DurationMS.value, Valid: true}
+				ranking.DurationKnownPlays = sql.NullInt64{Int64: entry.DurationKnownPlays.value, Valid: true}
 			}
 			if cover := entry.cover; cover != nil {
 				digest := sha256.Sum256(cover.data)

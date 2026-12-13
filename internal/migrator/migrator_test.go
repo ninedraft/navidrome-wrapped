@@ -165,7 +165,11 @@ func TestUpgradePreservesSnapshot(t *testing.T) {
 		artist != "Artist" || rankPlays != 2 || mime != "image/png" || blob != "010203" {
 		t.Fatal("snapshot changed during migration or reopening")
 	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO report_rankings VALUES (?, 2025, 'genre', 1, 'Jazz', NULL, 2, NULL)`, uuid); err != nil {
+	var legacyUnknown bool
+	if err := db.QueryRowContext(ctx, `SELECT m.duration_ms IS NULL AND m.duration_known_plays IS NULL AND k.duration_ms IS NULL AND k.duration_known_plays IS NULL FROM report_months m JOIN report_rankings k USING (listener_uuid, year)`).Scan(&legacyUnknown); err != nil || !legacyUnknown {
+		t.Fatalf("legacy duration must remain unknown: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO report_rankings (listener_uuid, year, kind, rank, name, artist_name, plays, cover_blob_id) VALUES (?, 2025, 'genre', 1, 'Jazz', NULL, 2, NULL)`, uuid); err != nil {
 		t.Fatalf("insert genre after migration: %v", err)
 	}
 	var mode string

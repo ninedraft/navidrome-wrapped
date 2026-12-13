@@ -133,14 +133,16 @@ func (q *Queries) InsertListener(ctx context.Context, arg InsertListenerParams) 
 }
 
 const insertReportMonth = `-- name: InsertReportMonth :exec
-INSERT INTO report_months (listener_uuid, year, month, plays) VALUES (?, ?, ?, ?)
+INSERT INTO report_months (listener_uuid, year, month, plays, duration_ms, duration_known_plays) VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type InsertReportMonthParams struct {
-	ListenerUUID string
-	Year         int64
-	Month        int64
-	Plays        int64
+	ListenerUUID       string
+	Year               int64
+	Month              int64
+	Plays              int64
+	DurationMs         sql.NullInt64
+	DurationKnownPlays sql.NullInt64
 }
 
 func (q *Queries) InsertReportMonth(ctx context.Context, arg InsertReportMonthParams) error {
@@ -149,24 +151,28 @@ func (q *Queries) InsertReportMonth(ctx context.Context, arg InsertReportMonthPa
 		arg.Year,
 		arg.Month,
 		arg.Plays,
+		arg.DurationMs,
+		arg.DurationKnownPlays,
 	)
 	return err
 }
 
 const insertReportRanking = `-- name: InsertReportRanking :exec
-INSERT INTO report_rankings (listener_uuid, year, kind, rank, name, artist_name, plays, cover_blob_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO report_rankings (listener_uuid, year, kind, rank, name, artist_name, plays, cover_blob_id, duration_ms, duration_known_plays)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertReportRankingParams struct {
-	ListenerUUID string
-	Year         int64
-	Kind         string
-	Rank         int64
-	Name         string
-	ArtistName   sql.NullString
-	Plays        int64
-	CoverBlobID  []byte
+	ListenerUUID       string
+	Year               int64
+	Kind               string
+	Rank               int64
+	Name               string
+	ArtistName         sql.NullString
+	Plays              int64
+	CoverBlobID        []byte
+	DurationMs         sql.NullInt64
+	DurationKnownPlays sql.NullInt64
 }
 
 func (q *Queries) InsertReportRanking(ctx context.Context, arg InsertReportRankingParams) error {
@@ -179,6 +185,8 @@ func (q *Queries) InsertReportRanking(ctx context.Context, arg InsertReportRanki
 		arg.ArtistName,
 		arg.Plays,
 		arg.CoverBlobID,
+		arg.DurationMs,
+		arg.DurationKnownPlays,
 	)
 	return err
 }

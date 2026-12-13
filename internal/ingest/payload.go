@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -19,16 +20,18 @@ type reportUpload struct {
 }
 
 type reportBody struct {
-	Timezone        string       `json:"timezone"`
-	FirstPlay       nullableTime `json:"first_play"`
-	TotalPlays      *int64       `json:"total_plays"`
-	UniqueTracks    *int64       `json:"unique_tracks"`
-	UnresolvedPlays *int64       `json:"unresolved_plays"`
-	MonthlyPlays    []*int64     `json:"monthly_plays"`
-	TopTracks       []ranking    `json:"top_tracks"`
-	TopArtists      []ranking    `json:"top_artists"`
-	TopAlbums       []ranking    `json:"top_albums"`
-	TopGenres       []ranking    `json:"top_genres"`
+	Timezone                  string        `json:"timezone"`
+	FirstPlay                 nullableTime  `json:"first_play"`
+	TotalPlays                *int64        `json:"total_plays"`
+	UniqueTracks              *int64        `json:"unique_tracks"`
+	UnresolvedPlays           *int64        `json:"unresolved_plays"`
+	MonthlyPlays              []*int64      `json:"monthly_plays"`
+	MonthlyDurationMS         durationArray `json:"monthly_duration_ms"`
+	MonthlyDurationKnownPlays durationArray `json:"monthly_duration_known_plays"`
+	TopTracks                 []ranking     `json:"top_tracks"`
+	TopArtists                []ranking     `json:"top_artists"`
+	TopAlbums                 []ranking     `json:"top_albums"`
+	TopGenres                 []ranking     `json:"top_genres"`
 }
 
 type nullableTime struct {
@@ -42,11 +45,39 @@ func (t *nullableTime) UnmarshalJSON(data []byte) error {
 }
 
 type ranking struct {
-	Name        *string        `json:"name"`
-	Plays       int64          `json:"plays"`
-	ArtistName  optionalString `json:"artist_name"`
-	CoverBase64 optionalString `json:"cover_base64"`
-	cover       *normalizedCover
+	Name               *string        `json:"name"`
+	Plays              int64          `json:"plays"`
+	DurationMS         optionalInt    `json:"duration_ms"`
+	DurationKnownPlays optionalInt    `json:"duration_known_plays"`
+	ArtistName         optionalString `json:"artist_name"`
+	CoverBase64        optionalString `json:"cover_base64"`
+	cover              *normalizedCover
+}
+
+type optionalInt struct {
+	value   int64
+	present bool
+}
+
+func (n *optionalInt) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return errors.New("expected a JSON integer")
+	}
+	n.present = true
+	return json.Unmarshal(data, &n.value)
+}
+
+type durationArray struct {
+	values  []*int64
+	present bool
+}
+
+func (a *durationArray) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return errors.New("expected a duration array")
+	}
+	a.present = true
+	return json.Unmarshal(data, &a.values)
 }
 
 type optionalString struct {
@@ -134,6 +165,9 @@ func (upload reportUpload) validate(now time.Time) error {
 		return errors.New("monthly_plays must sum to total_plays")
 	}
 
+	if err := r.validateDurations(); err != nil {
+		return err
+	}
 	resolved := *r.TotalPlays - *r.UnresolvedPlays
 	for _, group := range r.rankings() {
 		isGenre := group.kind == "genre"
@@ -164,6 +198,47 @@ func (upload reportUpload) validate(now time.Time) error {
 	}
 
 	return nil
+}
+
+func (r reportBody) validateDurations() error {
+	msArray, knownArray := r.MonthlyDurationMS, r.MonthlyDurationKnownPlays
+	if msArray.present != knownArray.present {
+		return errors.New("monthly duration arrays must occur together")
+	}
+	var totalMS, totalKnown int64
+	if msArray.present {
+		if len(msArray.values) != 12 || len(knownArray.values) != 12 {
+			return errors.New("duration arrays must contain 12 integers")
+		}
+		for i, ms := range msArray.values {
+			known := knownArray.values[i]
+			if ms == nil || known == nil || !validDuration(*ms, *known, *r.MonthlyPlays[i]) || *ms > math.MaxInt64-totalMS || *known > math.MaxInt64-totalKnown {
+				return fmt.Errorf("invalid duration in month %d", i+1)
+			}
+			totalMS += *ms
+			totalKnown += *known
+		}
+	}
+	for _, group := range r.rankings() {
+		remainingMS, remainingKnown := totalMS, totalKnown
+		for i, entry := range group.entries {
+			ms, known := entry.DurationMS, entry.DurationKnownPlays
+			if !ms.present && !known.present {
+				continue
+			}
+			if group.kind == "artist" || group.kind == "genre" || !msArray.present || !ms.present || !known.present ||
+				!validDuration(ms.value, known.value, entry.Plays) || ms.value > remainingMS || known.value > remainingKnown {
+				return fmt.Errorf("invalid %s duration at rank %d", group.kind, i+1)
+			}
+			remainingMS -= ms.value
+			remainingKnown -= known.value
+		}
+	}
+	return nil
+}
+
+func validDuration(ms, known, plays int64) bool {
+	return ms >= 0 && known >= 0 && known <= plays && (ms == 0) == (known == 0)
 }
 
 func (upload reportUpload) validateEnvelope(now time.Time) error {

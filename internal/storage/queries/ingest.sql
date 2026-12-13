@@ -34,11 +34,11 @@ DELETE FROM report_rankings WHERE listener_uuid = ? AND year = ?
 RETURNING cover_blob_id;
 
 -- name: InsertReportMonth :exec
-INSERT INTO report_months (listener_uuid, year, month, plays) VALUES (?, ?, ?, ?);
+INSERT INTO report_months (listener_uuid, year, month, plays, duration_ms, duration_known_plays) VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: InsertReportRanking :exec
-INSERT INTO report_rankings (listener_uuid, year, kind, rank, name, artist_name, plays, cover_blob_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO report_rankings (listener_uuid, year, kind, rank, name, artist_name, plays, cover_blob_id, duration_ms, duration_known_plays)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertCoverBlob :exec
 INSERT INTO blobs (id, mimetype, blob)

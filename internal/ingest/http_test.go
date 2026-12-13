@@ -579,3 +579,86 @@ func TestConcurrentUploadsKeepNewestSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestUploadDurationValidation(t *testing.T) {
+	t.Parallel()
+	const months = `"monthly_duration_ms":[400000,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_known_plays":[2,0,0,0,0,0,0,0,0,0,0,0],`
+	base := strings.Replace(validUpload, `"top_tracks":`, months+`"top_tracks":`, 1)
+	base = strings.Replace(base, `"name":"First","artist_name":"Artist","plays":2`, `"name":"First","artist_name":"Artist","plays":2,"duration_ms":400000,"duration_known_plays":2`, 1)
+	for _, tc := range []struct {
+		name, old, replacement string
+		status                 int
+	}{
+		{"partial estimate", "", "", http.StatusNoContent},
+		{"missing array", `"monthly_duration_known_plays":[2,0,0,0,0,0,0,0,0,0,0,0],`, "", http.StatusBadRequest},
+		{"null array", `[400000,0,0,0,0,0,0,0,0,0,0,0]`, "null", http.StatusBadRequest},
+		{"short array", `[400000,0,0,0,0,0,0,0,0,0,0,0]`, "[400000]", http.StatusBadRequest},
+		{"null bucket", `[400000,0,0,0,0,0,0,0,0,0,0,0]`, "[null,0,0,0,0,0,0,0,0,0,0,0]", http.StatusBadRequest},
+		{"fractional bucket", `[400000,0,0,0,0,0,0,0,0,0,0,0]`, "[1.5,0,0,0,0,0,0,0,0,0,0,0]", http.StatusBadRequest},
+		{"negative", `[400000,0,0,0,0,0,0,0,0,0,0,0]`, "[-1,0,0,0,0,0,0,0,0,0,0,0]", http.StatusBadRequest},
+		{"too many known", `[2,0,0,0,0,0,0,0,0,0,0,0]`, "[5,0,0,0,0,0,0,0,0,0,0,0]", http.StatusBadRequest},
+		{"zero with known", `[400000,0,0,0,0,0,0,0,0,0,0,0]`, "[0,0,0,0,0,0,0,0,0,0,0,0]", http.StatusBadRequest},
+		{"december", `[400000,0,0,0,0,0,0,0,0,0,0,0]`, "[400000,0,0,0,0,0,0,0,0,0,0,1]", http.StatusBadRequest},
+		{"incomplete rank", `,"duration_known_plays":2`, "", http.StatusBadRequest},
+		{"null rank", `"duration_ms":400000`, `"duration_ms":null`, http.StatusBadRequest},
+		{"rank exceeds month", `"duration_ms":400000`, `"duration_ms":400001`, http.StatusBadRequest},
+		{"artist duration", `"name":"Artist","plays":3`, `"name":"Artist","plays":3,"duration_ms":1,"duration_known_plays":1`, http.StatusBadRequest},
+		{"missing monthly pair", months, "", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			route, _ := newUploadRoute(t)
+			body := base
+			if tc.old != "" {
+				if !strings.Contains(body, tc.old) {
+					t.Fatalf("missing fixture fragment %q", tc.old)
+				}
+				body = strings.Replace(body, tc.old, tc.replacement, 1)
+			}
+			response := post(t.Context(), route, body, authorization, "application/json")
+			if response.Code != tc.status {
+				t.Fatalf("got %d, want %d: %s", response.Code, tc.status, response.Body)
+			}
+		})
+	}
+}
+
+func TestUploadDurationPersistence(t *testing.T) {
+	t.Parallel()
+	route, pool := newUploadRoute(t)
+	body := strings.Replace(validUpload, `"top_tracks":`, `"monthly_duration_ms":[400000,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_known_plays":[2,0,0,0,0,0,0,0,0,0,0,0],"top_tracks":`, 1)
+	body = strings.Replace(body, `"name":"First","artist_name":"Artist","plays":2`, `"name":"First","artist_name":"Artist","plays":2,"duration_ms":400000,"duration_known_plays":2`, 1)
+	if response := post(t.Context(), route, body, authorization, "application/json"); response.Code != http.StatusNoContent {
+		t.Fatal(response.Body.String())
+	}
+	q := db.New(pool)
+	before := readSnapshot(t, q, 2026)
+	if before.months[0].DurationMs.Int64 != 400000 || !before.months[0].DurationMs.Valid || before.months[0].DurationKnownPlays.Int64 != 2 {
+		t.Fatalf("month duration: %+v", before.months[0])
+	}
+	var found bool
+	for _, rank := range before.rankings {
+		if rank.Kind == "track" && rank.Rank == 1 {
+			found = true
+			if !rank.DurationMs.Valid || rank.DurationMs.Int64 != 400000 || !rank.DurationKnownPlays.Valid || rank.DurationKnownPlays.Int64 != 2 {
+				t.Fatalf("track duration: %+v", rank)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing track rank")
+	}
+	if response := post(t.Context(), route, validUpload, authorization, "application/json"); response.Code != http.StatusNoContent {
+		t.Fatal(response.Body.String())
+	}
+	if after := readSnapshot(t, q, 2026); !reflect.DeepEqual(before, after) {
+		t.Fatal("equal generation changed snapshot")
+	}
+	if response := post(t.Context(), route, emptyUpload, authorization, "application/json"); response.Code != http.StatusNoContent {
+		t.Fatal(response.Body.String())
+	}
+	after := readSnapshot(t, q, 2026)
+	if after.months[0].DurationMs.Valid || after.months[0].DurationKnownPlays.Valid {
+		t.Fatal("legacy replacement retained duration")
+	}
+}

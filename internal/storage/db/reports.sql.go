@@ -71,7 +71,7 @@ func (q *Queries) GetReportCover(ctx context.Context, arg GetReportCoverParams) 
 }
 
 const listReportMonths = `-- name: ListReportMonths :many
-SELECT report_months.listener_uuid, report_months.year, report_months.month, report_months.plays
+SELECT report_months.listener_uuid, report_months.year, report_months.month, report_months.plays, report_months.duration_ms, report_months.duration_known_plays
 FROM report_months
 JOIN listeners USING (listener_uuid)
 WHERE report_months.listener_uuid = ? AND report_months.year = ? AND listeners.navidrome_username = ?
@@ -98,6 +98,8 @@ func (q *Queries) ListReportMonths(ctx context.Context, arg ListReportMonthsPara
 			&i.Year,
 			&i.Month,
 			&i.Plays,
+			&i.DurationMs,
+			&i.DurationKnownPlays,
 		); err != nil {
 			return nil, err
 		}
@@ -113,7 +115,7 @@ func (q *Queries) ListReportMonths(ctx context.Context, arg ListReportMonthsPara
 }
 
 const listReportRankings = `-- name: ListReportRankings :many
-SELECT report_rankings.listener_uuid, report_rankings.year, report_rankings.kind, report_rankings.rank, report_rankings.name, report_rankings.artist_name, report_rankings.plays, report_rankings.cover_blob_id
+SELECT report_rankings.listener_uuid, report_rankings.year, report_rankings.kind, report_rankings.rank, report_rankings.name, report_rankings.artist_name, report_rankings.plays, report_rankings.cover_blob_id, report_rankings.duration_ms, report_rankings.duration_known_plays
 FROM report_rankings
 JOIN listeners USING (listener_uuid)
 WHERE report_rankings.listener_uuid = ? AND report_rankings.year = ? AND listeners.navidrome_username = ?
@@ -144,6 +146,8 @@ func (q *Queries) ListReportRankings(ctx context.Context, arg ListReportRankings
 			&i.ArtistName,
 			&i.Plays,
 			&i.CoverBlobID,
+			&i.DurationMs,
+			&i.DurationKnownPlays,
 		); err != nil {
 			return nil, err
 		}

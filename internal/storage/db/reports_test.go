@@ -34,10 +34,10 @@ func TestPreparedReportReads(t *testing.T) {
 	}
 	for _, statement := range []string{
 		`INSERT INTO reports SELECT listener_uuid, 2026, 1, 1796097600000, 'UTC', NULL, 4, 3, 1 FROM listeners`,
-		`INSERT INTO report_months SELECT listener_uuid, 2026, 12, 0 FROM listeners
+		`INSERT INTO report_months (listener_uuid, year, month, plays) SELECT listener_uuid, 2026, 12, 0 FROM listeners
 		 UNION ALL SELECT listener_uuid, 2026, 1, 4 FROM listeners`,
 		`INSERT INTO blobs VALUES (zeroblob(32), 'image/png', X'01')`,
-		`INSERT INTO report_rankings SELECT listener_uuid, 2026, 'track', 2, 'Second', NULL, 1, NULL FROM listeners
+		`INSERT INTO report_rankings (listener_uuid, year, kind, rank, name, artist_name, plays, cover_blob_id) SELECT listener_uuid, 2026, 'track', 2, 'Second', NULL, 1, NULL FROM listeners
 		 UNION ALL SELECT listener_uuid, 2026, 'track', 1, 'First', 'Artist', 2, zeroblob(32) FROM listeners`,
 	} {
 		if _, err := pool.ExecContext(ctx, statement); err != nil {

@@ -32,19 +32,23 @@ type Report struct {
 }
 
 type ReportMonth struct {
-	ListenerUUID string
-	Year         int64
-	Month        int64
-	Plays        int64
+	ListenerUUID       string
+	Year               int64
+	Month              int64
+	Plays              int64
+	DurationMs         sql.NullInt64
+	DurationKnownPlays sql.NullInt64
 }
 
 type ReportRanking struct {
-	ListenerUUID string
-	Year         int64
-	Kind         string
-	Rank         int64
-	Name         string
-	ArtistName   sql.NullString
-	Plays        int64
-	CoverBlobID  []byte
+	ListenerUUID       string
+	Year               int64
+	Kind               string
+	Rank               int64
+	Name               string
+	ArtistName         sql.NullString
+	Plays              int64
+	CoverBlobID        []byte
+	DurationMs         sql.NullInt64
+	DurationKnownPlays sql.NullInt64
 }
