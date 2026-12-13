@@ -122,7 +122,46 @@ func (upload reportUpload) validate(now time.Time) error {
 	if err := r.validateCounts(); err != nil {
 		return err
 	}
+	if err := upload.validateMonths(loc); err != nil {
+		return err
+	}
+	if err := r.validateDurations(); err != nil {
+		return err
+	}
+	resolved := *r.TotalPlays - *r.UnresolvedPlays
+	for _, group := range r.rankings() {
+		isGenre := group.kind == "genre"
+		if (!isGenre && group.entries == nil) || len(group.entries) > 20 {
+			return fmt.Errorf("%s ranking must be an array of at most 20 entries", group.kind)
+		}
+		previous, remaining := resolved, resolved
+		var genreNames map[string]struct{}
+		if isGenre {
+			genreNames = make(map[string]struct{}, len(group.entries))
+		}
+		for i, entry := range group.entries {
+			if entry.Name == nil || entry.Plays < 1 || entry.Plays > previous || entry.Plays > remaining ||
+				((group.kind == "artist" || isGenre) && (entry.ArtistName.present || entry.CoverBase64.present)) {
+				return fmt.Errorf("invalid %s ranking entry %d", group.kind, i+1)
+			}
+			previous = entry.Plays
+			if isGenre {
+				name := strings.ToLower(strings.TrimSpace(*entry.Name))
+				if _, found := genreNames[name]; name == "" || found {
+					return fmt.Errorf("invalid or duplicate genre name at rank %d", i+1)
+				}
+				genreNames[name] = struct{}{}
+			} else {
+				remaining -= entry.Plays
+			}
+		}
+	}
 
+	return nil
+}
+
+func (upload reportUpload) validateMonths(loc *time.Location) error {
+	r := upload.Report
 	if !r.FirstPlay.present {
 		return errors.New("first_play is required")
 	}
@@ -163,38 +202,6 @@ func (upload reportUpload) validate(now time.Time) error {
 	}
 	if remaining != 0 {
 		return errors.New("monthly_plays must sum to total_plays")
-	}
-
-	if err := r.validateDurations(); err != nil {
-		return err
-	}
-	resolved := *r.TotalPlays - *r.UnresolvedPlays
-	for _, group := range r.rankings() {
-		isGenre := group.kind == "genre"
-		if (!isGenre && group.entries == nil) || len(group.entries) > 20 {
-			return fmt.Errorf("%s ranking must be an array of at most 20 entries", group.kind)
-		}
-		previous, remaining := resolved, resolved
-		var genreNames map[string]struct{}
-		if isGenre {
-			genreNames = make(map[string]struct{}, len(group.entries))
-		}
-		for i, entry := range group.entries {
-			if entry.Name == nil || entry.Plays < 1 || entry.Plays > previous || entry.Plays > remaining ||
-				((group.kind == "artist" || isGenre) && (entry.ArtistName.present || entry.CoverBase64.present)) {
-				return fmt.Errorf("invalid %s ranking entry %d", group.kind, i+1)
-			}
-			previous = entry.Plays
-			if isGenre {
-				name := strings.ToLower(strings.TrimSpace(*entry.Name))
-				if _, found := genreNames[name]; name == "" || found {
-					return fmt.Errorf("invalid or duplicate genre name at rank %d", i+1)
-				}
-				genreNames[name] = struct{}{}
-			} else {
-				remaining -= entry.Plays
-			}
-		}
 	}
 
 	return nil
