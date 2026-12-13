@@ -387,6 +387,8 @@ func TestUploadCoverReplacement(t *testing.T) {
 	body := strings.Replace(withAlbumCover(shared), `"name":"First",`, `"name":"First",`+
 		coverField(append(bytes.Clone(shared), []byte("trailing data")...))+",", 1)
 	body = strings.Replace(body, `"name":"Second",`, `"name":"Second",`+coverField(orphan)+",", 1)
+	body = strings.Replace(body, `"top_tracks":`, `"monthly_duration_ms":[400000,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_known_plays":[2,0,0,0,0,0,0,0,0,0,0,0],"top_tracks":`, 1)
+	body = strings.Replace(body, `"name":"First",`, `"name":"First","duration_ms":400000,"duration_known_plays":2,`, 1)
 	checkUpload(body, http.StatusNoContent)
 	checkBlobCount(2)
 	q := db.New(pool)
@@ -402,7 +404,8 @@ func TestUploadCoverReplacement(t *testing.T) {
 	checkBlobCount(2)
 
 	newCover := makeCover(90)
-	newImageUpload := withAlbumCover(newCover)
+	newImageUpload := strings.Replace(withAlbumCover(newCover), `"top_tracks":`, `"monthly_duration_ms":[600000,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_known_plays":[3,0,0,0,0,0,0,0,0,0,0,0],"top_tracks":`, 1)
+	newImageUpload = strings.Replace(newImageUpload, `"name":"Album",`, `"name":"Album","duration_ms":600000,"duration_known_plays":3,`, 1)
 	if _, err := pool.ExecContext(t.Context(), `CREATE TRIGGER fail_listener_insert BEFORE INSERT ON listeners
 		BEGIN SELECT RAISE(ABORT, 'unexpected write for stale upload'); END`); err != nil {
 		t.Fatal(err)
@@ -436,6 +439,12 @@ func TestUploadCoverReplacement(t *testing.T) {
 	latest := readSnapshot(t, q, 2026)
 	if len(latest.rankings) != len(initial.rankings) {
 		t.Fatalf("replacement has %d rankings, want %d", len(latest.rankings), len(initial.rankings))
+	}
+	if latest.report.ListenerUUID != initial.report.ListenerUUID || latest.months[0].DurationMs != (sql.NullInt64{Int64: 600000, Valid: true}) ||
+		latest.months[0].DurationKnownPlays != (sql.NullInt64{Int64: 3, Valid: true}) ||
+		latest.rankings[0].DurationMs != (sql.NullInt64{Int64: 600000, Valid: true}) ||
+		latest.rankings[0].DurationKnownPlays != (sql.NullInt64{Int64: 3, Valid: true}) {
+		t.Fatalf("replacement duration or listener identity incorrect: %+v", latest)
 	}
 	newID := sha256.Sum256(newCover)
 	if got := latest.rankings[0].CoverBlobID; !bytes.Equal(got, newID[:]) {
@@ -654,11 +663,22 @@ func TestUploadDurationPersistence(t *testing.T) {
 	if after := readSnapshot(t, q, 2026); !reflect.DeepEqual(before, after) {
 		t.Fatal("equal generation changed snapshot")
 	}
-	if response := post(t.Context(), route, emptyUpload, authorization, "application/json"); response.Code != http.StatusNoContent {
+	legacy := strings.Replace(validUpload, "04:00:00Z", "04:00:00.001Z", 1)
+	if response := post(t.Context(), route, legacy, authorization, "application/json"); response.Code != http.StatusNoContent {
 		t.Fatal(response.Body.String())
 	}
 	after := readSnapshot(t, q, 2026)
-	if after.months[0].DurationMs.Valid || after.months[0].DurationKnownPlays.Valid {
-		t.Fatal("legacy replacement retained duration")
+	if after.report.ListenerUUID != before.report.ListenerUUID {
+		t.Fatal("legacy replacement changed listener UUID")
+	}
+	for _, month := range after.months {
+		if month.DurationMs.Valid || month.DurationKnownPlays.Valid {
+			t.Fatalf("legacy replacement retained month duration: %+v", month)
+		}
+	}
+	for _, rank := range after.rankings {
+		if rank.DurationMs.Valid || rank.DurationKnownPlays.Valid {
+			t.Fatalf("legacy replacement retained ranking duration: %+v", rank)
+		}
 	}
 }
