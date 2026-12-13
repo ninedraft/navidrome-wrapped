@@ -80,26 +80,16 @@ func (r reportBody) rankings() [4]rankingGroup {
 }
 
 func (upload reportUpload) validate(now time.Time) error {
-	if strings.TrimSpace(upload.Username) == "" {
-		return errors.New("navidrome_username is required")
-	}
-	generatedAt := upload.GeneratedAt.UnixMilli()
-	if upload.SchemaVersion != 1 || upload.Year < 1 || upload.Year > 9999 ||
-		generatedAt < 0 || generatedAt > 253402300799999 || upload.GeneratedAt.Nanosecond()%int(time.Millisecond) != 0 {
-		return errors.New("invalid schema_version, year, or generated_at")
-	}
-	if upload.GeneratedAt.After(now.Add(5 * time.Minute)) {
-		return errors.New("generated_at is more than five minutes ahead of server time")
+	if err := upload.validateEnvelope(now); err != nil {
+		return err
 	}
 	r := upload.Report
 	loc, err := time.LoadLocation(r.Timezone)
 	if err != nil || r.Timezone == "" || r.Timezone == "Local" {
 		return errors.New("timezone must be an IANA timezone name")
 	}
-	if r.TotalPlays == nil || r.UniqueTracks == nil || r.UnresolvedPlays == nil ||
-		*r.TotalPlays < 0 || *r.UniqueTracks < 0 || *r.UniqueTracks > *r.TotalPlays ||
-		*r.UnresolvedPlays < 0 || *r.UnresolvedPlays > *r.TotalPlays {
-		return errors.New("invalid total_plays, unique_tracks, or unresolved_plays")
+	if err := r.validateCounts(); err != nil {
+		return err
 	}
 
 	if !r.FirstPlay.present {
@@ -173,6 +163,30 @@ func (upload reportUpload) validate(now time.Time) error {
 		}
 	}
 
+	return nil
+}
+
+func (upload reportUpload) validateEnvelope(now time.Time) error {
+	if strings.TrimSpace(upload.Username) == "" {
+		return errors.New("navidrome_username is required")
+	}
+	generatedAt := upload.GeneratedAt.UnixMilli()
+	if upload.SchemaVersion != 1 || upload.Year < 1 || upload.Year > 9999 ||
+		generatedAt < 0 || generatedAt > 253402300799999 || upload.GeneratedAt.Nanosecond()%int(time.Millisecond) != 0 {
+		return errors.New("invalid schema_version, year, or generated_at")
+	}
+	if upload.GeneratedAt.After(now.Add(5 * time.Minute)) {
+		return errors.New("generated_at is more than five minutes ahead of server time")
+	}
+	return nil
+}
+
+func (r reportBody) validateCounts() error {
+	if r.TotalPlays == nil || r.UniqueTracks == nil || r.UnresolvedPlays == nil ||
+		*r.TotalPlays < 0 || *r.UniqueTracks < 0 || *r.UniqueTracks > *r.TotalPlays ||
+		*r.UnresolvedPlays < 0 || *r.UnresolvedPlays > *r.TotalPlays {
+		return errors.New("invalid total_plays, unique_tracks, or unresolved_plays")
+	}
 	return nil
 }
 
