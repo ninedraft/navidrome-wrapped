@@ -305,4 +305,27 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	for _, stub := range mocks {
 		stub.AssertExpectations(t)
 	}
+
+	for _, stub := range mocks {
+		*stub = mock.Mock{}
+	}
+	host.UsersMock.On("GetUsers").Return([]host.User{{UserName: "bob"}}, nil).Once()
+	pdk.PDKMock.On("GetConfig", "ingest_url").Return(endpoint, true).Once()
+	pdk.PDKMock.On("GetConfig", "ingest_token").Return("test-token", true).Once()
+	pdk.PDKMock.On("GetConfig", "report_timezone").Return("Asia/Nicosia", true).Once()
+	host.ScrobbleRetrieverMock.On("GetScrobbles", "bob", bounds).Return(longPage, nil, nil).Once()
+	host.MatcherMock.On("MatchSongs", longBatch[:100], host.MatchOptions{Username: "bob"}).
+		Return(make([]*types.Track, 100), nil).Once()
+	host.MatcherMock.On("MatchSongs", longBatch[100:], host.MatchOptions{Username: "bob"}).
+		Return([]*types.Track{}, nil).Once()
+	if _, err := plugin.OnTaskExecute(jobs[1]); err == nil {
+		t.Fatal("mismatched Matcher response accepted")
+	}
+	host.HTTPMock.AssertNotCalled(t, "Send", mock.Anything)
+	if !bytes.Equal(bob, read("bob")) {
+		t.Fatal("mismatched Matcher response replaced the previous snapshot")
+	}
+	for _, stub := range mocks {
+		stub.AssertExpectations(t)
+	}
 }

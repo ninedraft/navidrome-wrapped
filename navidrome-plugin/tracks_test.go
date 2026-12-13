@@ -92,6 +92,33 @@ func TestResolveTracksLookupFailure(t *testing.T) {
 	}
 }
 
+func TestResolveTracksBatchesDistinctIDs(t *testing.T) {
+	t.Parallel()
+
+	var plays []host.ScrobbleRef
+	for i := range 201 {
+		plays = append(plays, host.ScrobbleRef{MediaFileID: strconv.Itoa(i)})
+	}
+	plays = append(plays, plays...)
+	calls := 0
+	match := func(songs []types.SongRef, opts host.MatchOptions) ([]*types.Track, error) {
+		if opts.Username != "listener" || len(songs) != min(100, 201-calls*100) {
+			t.Fatalf("batch %d: username %q, size %d", calls, opts.Username, len(songs))
+		}
+		for i, song := range songs {
+			if want := strconv.Itoa(calls*100 + i); song.ID != want {
+				t.Fatalf("batch %d: got ID %q, want %q", calls, song.ID, want)
+			}
+		}
+		calls++
+		return make([]*types.Track, len(songs)), nil
+	}
+	tracks, err := wrapped.ResolveTracks(match, "listener", plays)
+	if err != nil || len(tracks) != 201 || calls != 3 {
+		t.Fatalf("got %d tracks, %d calls, error %v", len(tracks), calls, err)
+	}
+}
+
 func TestResolveTracksRequiresListener(t *testing.T) {
 	t.Parallel()
 
