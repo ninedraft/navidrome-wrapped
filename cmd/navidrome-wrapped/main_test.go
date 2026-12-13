@@ -1,12 +1,84 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
+
+type testListener struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+	err     error
+}
+
+func (l *testListener) Accept() (net.Conn, error) {
+	close(l.started)
+	<-l.release
+	return nil, l.err
+}
+
+func (l *testListener) Close() error {
+	l.once.Do(func() { close(l.release) })
+	return nil
+}
+
+func (l *testListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+func TestServeStopsAllListenersOnCancellation(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first := &testListener{started: make(chan struct{}), release: make(chan struct{}), err: net.ErrClosed}
+	second := &testListener{started: make(chan struct{}), release: make(chan struct{}), err: net.ErrClosed}
+	done := make(chan error, 1)
+	go func() {
+		done <- serve(ctx, map[net.Listener]http.Handler{first: http.NotFoundHandler(), second: http.NotFoundHandler()})
+	}()
+	<-first.started
+	<-second.started
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("serve after cancellation: %v", err)
+	}
+	for _, listener := range []*testListener{first, second} {
+		select {
+		case <-listener.release:
+		default:
+			t.Error("listener was not closed")
+		}
+	}
+}
+
+func TestServeStopsOtherListenerAfterError(t *testing.T) {
+	t.Parallel()
+	firstErr := errors.New("first listener")
+	first := &testListener{started: make(chan struct{}), release: make(chan struct{}), err: firstErr}
+	second := &testListener{started: make(chan struct{}), release: make(chan struct{}), err: net.ErrClosed}
+	done := make(chan error, 1)
+	go func() {
+		done <- serve(t.Context(), map[net.Listener]http.Handler{first: http.NotFoundHandler(), second: http.NotFoundHandler()})
+	}()
+	<-first.started
+	<-second.started
+	_ = first.Close()
+	err := <-done
+	if !errors.Is(err, firstErr) {
+		t.Fatalf("serve error = %v, want listener error", err)
+	}
+	select {
+	case <-second.release:
+	default:
+		t.Error("other listener was not closed")
+	}
+}
 
 func TestRunRejectsInvalidIngestTokenFile(t *testing.T) {
 	for _, tc := range []struct {
