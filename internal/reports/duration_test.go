@@ -66,11 +66,26 @@ func TestDurationExports(t *testing.T) {
 	pageReq.Header.Set("Remote-User", "duration")
 	page := httptest.NewRecorder()
 	mux.ServeHTTP(page, pageReq)
-	if page.Code != http.StatusOK || strings.Count(page.Body.String(), "Duration unavailable") != 10 || !strings.Contains(page.Body.String(), "Estimated 6m 40s (1 of 2 plays)") {
+	rankingHTML, _, _ := strings.Cut(page.Body.String(), `<section id="activity"`)
+	if page.Code != http.StatusOK || strings.Count(rankingHTML, "Duration unavailable") != 10 || !strings.Contains(rankingHTML, "Estimated 6m 40s (1 of 2 plays)") {
 		t.Errorf("unexpected ranking duration labels: status %d", page.Code)
 	}
 	if strings.Contains(page.Body.String(), ">track 11<") {
 		t.Error("track card must be limited to ten rankings")
+	}
+	for _, want := range []string{
+		`aria-label="January, 21 plays · Estimated 6m 40s (2 of 21 plays)"`,
+		`aria-label="February, 0 plays · Estimated 0s"`,
+		`January · 21 plays · Estimated 6m 40s (2 of 21 plays)`,
+	} {
+		if !strings.Contains(page.Body.String(), want) {
+			t.Errorf("activity missing %q", want)
+		}
+	}
+	for month := time.January; month < time.December; month++ {
+		if !strings.Contains(page.Body.String(), `data-month="`+month.String()+`"`) {
+			t.Errorf("activity missing %s", month)
+		}
 	}
 	res = get("report.json", "duration")
 	if res.Code != http.StatusOK {
@@ -163,8 +178,19 @@ func TestRankingDurationLabels(t *testing.T) {
 			if res.Code != http.StatusOK {
 				t.Fatalf("page: %d %s", res.Code, res.Body)
 			}
-			if count := strings.Count(res.Body.String(), tc.want); count != 2 {
+			rankingHTML, _, _ := strings.Cut(res.Body.String(), `<section id="activity"`)
+			if count := strings.Count(rankingHTML, tc.want); count != 2 {
 				t.Errorf("label %q appears %d times, want track and album", tc.want, count)
+			}
+			if !strings.Contains(res.Body.String(), `aria-label="January, 2 plays · `+tc.want+`"`) {
+				t.Errorf("monthly activity missing %q", tc.want)
+			}
+			zeroLabel := "Estimated 0s"
+			if tc.name == "legacy" {
+				zeroLabel = "Duration unavailable"
+			}
+			if !strings.Contains(res.Body.String(), `aria-label="November, 0 plays · `+zeroLabel+`"`) {
+				t.Errorf("zero month missing %q", zeroLabel)
 			}
 		})
 	}

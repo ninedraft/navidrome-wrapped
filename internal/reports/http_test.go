@@ -101,6 +101,30 @@ func TestPrivateReports(t *testing.T) {
 		"top_artists":[],"top_albums":[]
 	}`)
 
+	formulaValues := []struct{ input, exported string }{
+		{"=1+1", "'=1+1"}, {"+cmd", "'+cmd"}, {"-1", "'-1"}, {"@sum", "'@sum"},
+		{"\ttab", "'\ttab"}, {"\rcarriage", "'\rcarriage"}, {"\nnewline", "'\nnewline"},
+		{"  =1", "'  =1"}, {"\u00a0+1", "'\u00a0+1"}, {"\u3000@wide", "'\u3000@wide"},
+		{"＝1", "'＝1"}, {"＋1", "'＋1"}, {"－1", "'－1"}, {"＠sum", "'＠sum"},
+		{"Normal, \"quoted\"\nline", "Normal, \"quoted\"\nline"}, {" safe", " safe"},
+	}
+	entries := make([]map[string]any, 0, len(formulaValues))
+	plainEntries := make([]map[string]any, 0, len(formulaValues))
+	for _, value := range formulaValues {
+		entries = append(entries, map[string]any{"name": value.input, "artist_name": value.input, "plays": 1})
+		plainEntries = append(plainEntries, map[string]any{"name": value.input, "plays": 1})
+	}
+	formulaReport, err := json.Marshal(map[string]any{
+		"timezone": "UTC", "first_play": "2026-01-01T00:00:00Z", "total_plays": len(entries),
+		"unique_tracks": len(entries), "unresolved_plays": 0,
+		"monthly_plays": []int{len(entries), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		"top_tracks":    entries, "top_artists": plainEntries, "top_albums": entries, "top_genres": plainEntries,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	formulaID := upload("formula", string(formulaReport))
+
 	get := func(t *testing.T, path string, status int, users ...string) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
@@ -239,7 +263,7 @@ func TestPrivateReports(t *testing.T) {
 			`id="genres-title">Top genres</h2>`,
 			`<h3>Rock &amp; Roll</h3>`,
 			`<span class="rank-copy">Folk</span><strong>2</strong>`,
-			`aria-label="November, 4 plays"`,
+			`aria-label="November, 4 plays · Duration unavailable"`,
 			"November · Busiest month",
 			"75.0% of recorded plays",
 			`href="` + exportBase + `report.json"`,
@@ -356,6 +380,74 @@ func TestPrivateReports(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("CSV formula escaping", func(t *testing.T) {
+		t.Parallel()
+		base := "/api/v1/reports/" + formulaID + "/2026/"
+		res := get(t, base+"report.csv", http.StatusOK, "formula")
+		rows, err := csv.NewReader(res.Body).ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		archive := readCSVZip(t, get(t, base+"report.zip", http.StatusOK, "formula"))
+		for _, kind := range []string{"track", "artist", "album", "genre"} {
+			var rankingRows [][]string
+			for _, row := range rows {
+				if row[0] == kind {
+					rankingRows = append(rankingRows, row)
+				}
+			}
+			zipRows := archive["top_"+kind+"s.csv"]
+			if len(rankingRows) != len(formulaValues) || len(zipRows) != len(formulaValues)+1 {
+				t.Fatalf("%s row counts: CSV %d, ZIP %d", kind, len(rankingRows), len(zipRows))
+			}
+			for i, value := range formulaValues {
+				if rankingRows[i][4] != value.exported || zipRows[i+1][1] != value.exported {
+					t.Errorf("%s name %q: CSV %q, ZIP %q, want %q", kind, value.input, rankingRows[i][4], zipRows[i+1][1], value.exported)
+				}
+				if kind == "track" || kind == "album" {
+					if rankingRows[i][5] != value.exported || zipRows[i+1][2] != value.exported {
+						t.Errorf("%s artist %q: CSV %q, ZIP %q, want %q", kind, value.input, rankingRows[i][5], zipRows[i+1][2], value.exported)
+					}
+				}
+			}
+		}
+		var stored []struct {
+			Name       string
+			ArtistName *string
+		}
+		query, err := pool.QueryContext(t.Context(), "SELECT name, artist_name FROM report_rankings WHERE listener_uuid = ? AND kind = 'track' ORDER BY rank", formulaID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := query.Close(); err != nil {
+				t.Errorf("close rankings: %v", err)
+			}
+		}()
+		for query.Next() {
+			var row struct {
+				Name       string
+				ArtistName *string
+			}
+			if err := query.Scan(&row.Name, &row.ArtistName); err != nil {
+				t.Fatal(err)
+			}
+			stored = append(stored, row)
+		}
+		if err := query.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if len(stored) != len(formulaValues) {
+			t.Fatalf("stored %d rows, want %d", len(stored), len(formulaValues))
+		}
+		for i, value := range formulaValues {
+			if stored[i].Name != value.input || stored[i].ArtistName == nil || *stored[i].ArtistName != value.input {
+				t.Errorf("stored row %d = %+v, want original %q", i, stored[i], value.input)
+			}
+		}
+	})
+
 	t.Run("CSV", func(t *testing.T) {
 		t.Parallel()
 

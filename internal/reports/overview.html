@@ -376,7 +376,7 @@
       </section>
 
       <section id="activity" class="slide" aria-labelledby="activity-title">
-        {{$activity := activity .Report.MonthlyPlays}}
+        {{$activity := activity .Report}}
         <header class="slide-header">
           <div><p class="eyebrow">January–November · {{.Report.Timezone}}</p><h2 id="activity-title">Monthly activity</h2></div>
         </header>
@@ -390,17 +390,18 @@
           <h3>{{number $peak.Plays}} {{if eq $peak.Plays 1}}play{{else}}plays{{end}}</h3>
           <p class="subtle">{{printf "%.1f" (percent $peak.Plays .Report.TotalPlays)}}% of recorded plays</p>
           {{end}}
+          <p class="subtle">{{$peak.Duration}}</p>
         </div>
         {{else}}<p class="empty">No plays in this report.</p>{{end}}
         <div class="chart">
           <div class="months" role="group" aria-label="Plays by month">
             {{range $activity.Months}}
-            <button type="button" class="month" data-month="{{.Name}}"{{if .Peak}} data-peak{{end}} style="--fill:{{.Percent}}%" aria-label="{{.Name}}, {{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}">
+            <button type="button" class="month" data-month="{{.Name}}"{{if .Peak}} data-peak{{end}} style="--fill:{{.Percent}}%" aria-label="{{.Name}}, {{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}} · {{.Duration}}">
               <span class="plot"><strong>{{number .Plays}}</strong><span class="bar" aria-hidden="true"></span></span><span>{{.Short}}</span>
             </button>
             {{end}}
           </div>
-          <p class="month-detail" role="status"></p>
+          <p class="month-detail" role="status">{{if $activity.PeakCount}}{{$activity.Peak.Name}} · {{number $activity.Peak.Plays}} {{if eq $activity.Peak.Plays 1}}play{{else}}plays{{end}} · {{$activity.Peak.Duration}}{{else}}{{with index $activity.Months 0}}{{.Name}} · 0 plays · {{.Duration}}{{end}}{{end}}</p>
         </div>
       </section>
     </div>
@@ -566,9 +567,9 @@
       monthDetail.textContent = label + (peaks.includes(selected) ? peakLabel : "");
     }
     for (const month of months) {
-      month.setAttribute("aria-pressed", month === peaks[0]);
       month.addEventListener("click", () => selectMonth(month));
     }
+    selectMonth(peaks[0] || months[0]);
 
     footer.hidden = false;
     deck.dataset.ready = "";

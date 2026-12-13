@@ -28,12 +28,16 @@ type overviewRank struct {
 // overviewRankDuration describes estimates and their coverage without treating
 // legacy or missing metadata as a zero-length recording.
 func overviewRankDuration(entry overviewRank) string {
-	if entry.DurationMS == nil || entry.DurationKnownPlays == nil || *entry.DurationKnownPlays == 0 {
+	return overviewDurationLabel(entry.Plays, entry.DurationMS, entry.DurationKnownPlays)
+}
+
+func overviewDurationLabel(plays int64, duration, known *int64) string {
+	if duration == nil || known == nil || (*known == 0 && plays > 0) {
 		return "Duration unavailable"
 	}
-	label := "Estimated " + overviewDuration(*entry.DurationMS)
-	if *entry.DurationKnownPlays < entry.Plays {
-		label += " (" + overviewNumber(*entry.DurationKnownPlays) + " of " + overviewNumber(entry.Plays) + " plays)"
+	label := "Estimated " + overviewDuration(*duration)
+	if *known < plays {
+		label += " (" + overviewNumber(*known) + " of " + overviewNumber(plays) + " plays)"
 	}
 	return label
 }
@@ -75,11 +79,12 @@ func overviewTopRanks(ranks []ranking) []overviewRank {
 }
 
 type overviewMonth struct {
-	Name    string
-	Short   string
-	Plays   int64
-	Percent float64
-	Peak    bool
+	Name     string
+	Short    string
+	Plays    int64
+	Percent  float64
+	Peak     bool
+	Duration string
 }
 
 type overviewActivity struct {
@@ -88,9 +93,9 @@ type overviewActivity struct {
 	PeakCount int
 }
 
-func overviewActivityFor(counts [12]int64) overviewActivity {
+func overviewActivityFor(report report) overviewActivity {
 	// The report closes at the start of December.
-	months := counts[:time.December-1]
+	months := report.MonthlyPlays[:time.December-1]
 	peak := slices.Max(months)
 	result := overviewActivity{Months: make([]overviewMonth, 0, len(months))}
 	for i, plays := range months {
@@ -101,6 +106,11 @@ func overviewActivityFor(counts [12]int64) overviewActivity {
 			Plays:   plays,
 			Percent: overviewPercent(plays, peak),
 			Peak:    plays > 0 && plays == peak,
+		}
+		if report.MonthlyDurationMS != nil && report.MonthlyDurationKnownPlays != nil {
+			month.Duration = overviewDurationLabel(plays, &report.MonthlyDurationMS[i], &report.MonthlyDurationKnownPlays[i])
+		} else {
+			month.Duration = "Duration unavailable"
 		}
 		if month.Peak {
 			if result.PeakCount == 0 {

@@ -75,7 +75,7 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	host.UsersMock.On("GetUsers").Return(assigned, nil).Times(len(queued))
 	var jobs []taskworker.TaskExecuteRequest
 	for _, user := range queued {
-		payload := []byte(fmt.Sprintf(`{"username":%q,"year":2025}`, user.UserName))
+		payload := fmt.Appendf(nil, `{"username":%q,"year":2025}`, user.UserName)
 		calls := 1
 		if slices.Contains(users, user) {
 			calls++
@@ -276,7 +276,7 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	host.UsersMock.On("GetUsers").Return(users, nil).Once()
 	host.UsersMock.On("GetUsers").Return([]host.User{{UserName: "bob"}}, nil).Twice()
 	for _, user := range users {
-		payload := []byte(fmt.Sprintf(`{"username":%q,"year":2025}`, user.UserName))
+		payload := fmt.Appendf(nil, `{"username":%q,"year":2025}`, user.UserName)
 		host.TaskMock.On("Enqueue", "refresh", payload).Return(user.UserName, nil).
 			Run(func(args mock.Arguments) {
 				jobs = append(jobs, taskworker.TaskExecuteRequest{QueueName: "refresh", Payload: args.Get(1).([]byte)})
