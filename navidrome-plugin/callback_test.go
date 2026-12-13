@@ -361,3 +361,50 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 		stub.AssertExpectations(t)
 	}
 }
+
+func TestWorkerFiveThousandIDs(t *testing.T) {
+	// These shared native PDK mocks do not model WASM or host call latency.
+	mocks := []*mock.Mock{&pdk.PDKMock.Mock, &host.UsersMock.Mock, &host.ScrobbleRetrieverMock.Mock,
+		&host.MatcherMock.Mock, &host.SubsonicAPIMock.Mock, &host.HTTPMock.Mock}
+	for _, stub := range mocks {
+		t.Cleanup(func() { *stub = mock.Mock{} })
+	}
+	host.UsersMock.On("GetUsers").Return([]host.User{{UserName: "listener"}}, nil).Once()
+	pdk.PDKMock.On("GetConfig", "ingest_url").Return(testIngestURL(), true).Once()
+	pdk.PDKMock.On("GetConfig", "ingest_token").Return("test-token", true).Once()
+	pdk.PDKMock.On("GetConfig", "report_timezone").Return("UTC", true).Once()
+	pdk.PDKMock.On("Log", pdk.LogDebug, mock.Anything).Return().Once()
+
+	plays := make([]host.ScrobbleRef, 5000)
+	for i := range plays {
+		plays[i] = host.ScrobbleRef{MediaFileID: strconv.Itoa(i), SubmissionTime: time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC).Unix()}
+	}
+	host.ScrobbleRetrieverMock.On("GetScrobbles", "listener", mock.Anything).Return(plays, nil, nil).Once()
+	for batch := range 50 {
+		songs := make([]types.SongRef, 100)
+		tracks := make([]*types.Track, 100)
+		for i := range songs {
+			id := strconv.Itoa(batch*100 + i)
+			songs[i] = types.SongRef{ID: id}
+			tracks[i] = &types.Track{ID: id, Title: "Fixture track"}
+		}
+		host.MatcherMock.On("MatchSongs", songs, host.MatchOptions{Username: "listener"}).Return(tracks, nil).Once()
+	}
+	host.SubsonicAPIMock.On("CallRaw", mock.Anything).Return("", nil, nil).Times(20)
+	host.HTTPMock.On("Send", mock.MatchedBy(func(request host.HTTPRequest) bool {
+		return bytes.Contains(request.Body, []byte(`"total_plays":5000`)) &&
+			bytes.Contains(request.Body, []byte(`"unique_tracks":5000`))
+	})).Return(&host.HTTPResponse{StatusCode: http.StatusNoContent}, nil).Once()
+
+	start := time.Now()
+	_, err := (wrapped.WrappedPlugin{}).OnTaskExecute(taskworker.TaskExecuteRequest{
+		QueueName: "refresh", Payload: []byte(`{"username":"listener","year":2025}`),
+	})
+	t.Logf("native mocked 5,000-ID worker: %s (excludes real WASM and host latency)", time.Since(start))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stub := range mocks {
+		stub.AssertExpectations(t)
+	}
+}
