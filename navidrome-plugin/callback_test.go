@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -324,6 +325,37 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	host.HTTPMock.AssertNotCalled(t, "Send", mock.Anything)
 	if !bytes.Equal(bob, read("bob")) {
 		t.Fatal("mismatched Matcher response replaced the previous snapshot")
+	}
+	for _, stub := range mocks {
+		stub.AssertExpectations(t)
+	}
+
+	// An upload failure for an existing listener must leave the saved report
+	// intact, and host errors must not expose credentials to the task runner.
+	for _, stub := range mocks {
+		*stub = mock.Mock{}
+	}
+	host.UsersMock.On("GetUsers").Return([]host.User{{UserName: "bob"}}, nil).Once()
+	pdk.PDKMock.On("GetConfig", "ingest_url").Return(endpoint, true).Once()
+	pdk.PDKMock.On("GetConfig", "ingest_token").Return("test-token", true).Once()
+	pdk.PDKMock.On("GetConfig", "report_timezone").Return("Asia/Nicosia", true).Once()
+	host.ScrobbleRetrieverMock.On("GetScrobbles", "bob", bounds).Return(nil, nil, nil).Once()
+	host.HTTPMock.On("Send", mock.Anything).Return(nil, errors.New("test-token fixture-password")).Twice()
+	var logs []string
+	pdk.PDKMock.On("Log", mock.Anything, mock.Anything).Maybe().Run(func(args mock.Arguments) {
+		logs = append(logs, args.String(1))
+	}).Return()
+	_, err = plugin.OnTaskExecute(jobs[1])
+	if err == nil || !strings.Contains(err.Error(), "HTTP transport failed on retry") {
+		t.Fatalf("upload failure returned %v", err)
+	}
+	for _, output := range append(logs, err.Error()) {
+		if strings.Contains(output, "test-token") || strings.Contains(output, "fixture-password") {
+			t.Fatal("upload failure exposed a fixture credential")
+		}
+	}
+	if !bytes.Equal(bob, read("bob")) {
+		t.Fatal("failed upload replaced the previously published report")
 	}
 	for _, stub := range mocks {
 		stub.AssertExpectations(t)
