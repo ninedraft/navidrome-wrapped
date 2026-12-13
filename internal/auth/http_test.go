@@ -99,7 +99,7 @@ func TestNavidromeLogin(t *testing.T) {
 			req.Header.Set("Remote-User", "forged")
 			res := serve(mux, req)
 			if res.Code != tc.code || !strings.Contains(res.Body.String(), tc.message) ||
-				res.Header().Get("Cache-Control") != "private, no-store" {
+				res.Header().Get("Cache-Control") != "private, no-store" || res.Header().Get("X-Content-Type-Options") != "nosniff" {
 				t.Fatalf("sign in = %d, %s", res.Code, res.Body)
 			}
 			cookies := res.Result().Cookies()
@@ -147,7 +147,7 @@ func TestFormsAndSignOut(t *testing.T) {
 			for key, value := range headers {
 				req.Header.Set(key, value)
 			}
-			if res := serve(mux, req); res.Code != http.StatusForbidden {
+			if res := serve(mux, req); res.Code != http.StatusForbidden || res.Header().Get("Cache-Control") != "private, no-store" || res.Header().Get("X-Content-Type-Options") != "nosniff" {
 				t.Errorf("%s with %v: got %d", path, headers, res.Code)
 			}
 		}
@@ -179,6 +179,7 @@ func TestFormsAndSignOut(t *testing.T) {
 	res := serve(mux, logout)
 	cleared := res.Result().Cookies()
 	if res.Code != http.StatusSeeOther || res.Header().Get("Location") != "/" ||
+		res.Header().Get("Cache-Control") != "private, no-store" || res.Header().Get("X-Content-Type-Options") != "nosniff" ||
 		len(cleared) != 1 || cleared[0].Name != cookie.Name || cleared[0].MaxAge >= 0 ||
 		cleared[0].Value != "" || identity.Username(req) != "" {
 		t.Fatal("logout did not clear and revoke the session")
