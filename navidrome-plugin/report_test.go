@@ -119,4 +119,44 @@ func TestAggregateReportCalendarBoundaries(t *testing.T) {
 	if report.FirstPlay == nil || report.FirstPlay.Unix() != settings.StartUnix || report.FirstPlay.In(settings.Location).Month() != time.January {
 		t.Errorf("first play = %v; want inclusive local January 1", report.FirstPlay)
 	}
+	if len(report.TopTracks) != 0 || len(report.TopArtists) != 0 || len(report.TopAlbums) != 0 || len(report.TopGenres) != 0 {
+		t.Errorf("unresolved-only report has rankings: %+v", report)
+	}
+}
+
+func TestAggregateReportTieBreaksOnIDs(t *testing.T) {
+	t.Parallel()
+
+	settings, err := wrapped.ResolveRefresh(func(key string) (string, bool) {
+		values := map[string]string{"ingest_url": testIngestURL(), "ingest_token": "token", "report_timezone": "UTC"}
+		value, ok := values[key]
+		return value, ok
+	}, 2026, time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plays := []host.ScrobbleRef{
+		{MediaFileID: "b", SubmissionTime: settings.StartUnix},
+		{MediaFileID: "a", SubmissionTime: settings.StartUnix},
+	}
+	resolved := map[string]*types.Track{
+		"a": {ID: "a", Title: "Zulu", AlbumID: "a", Album: "Zulu", Genres: []string{" zulu | ALPHA | alpha "}, Participants: []types.ArtistRef{{ID: "a", Name: "Zulu", Role: "artist"}}},
+		"b": {ID: "b", Title: "Alpha", AlbumID: "b", Album: "Alpha", Genres: []string{"Zulu | alpha"}, Participants: []types.ArtistRef{{ID: "b", Name: "Alpha", Role: "artist"}}},
+	}
+	report := wrapped.AggregateReport(settings, plays, resolved)
+	if len(report.TopTracks) != 2 || len(report.TopArtists) != 2 || len(report.TopAlbums) != 2 {
+		t.Fatalf("expected two tracks, artists and albums: %+v", report)
+	}
+	for kind, names := range map[string][]string{
+		"tracks":  {report.TopTracks[0].Name, report.TopTracks[1].Name},
+		"artists": {report.TopArtists[0].Name, report.TopArtists[1].Name},
+		"albums":  {report.TopAlbums[0].Name, report.TopAlbums[1].Name},
+	} {
+		if names[0] != "Zulu" || names[1] != "Alpha" {
+			t.Errorf("%s order = %v; want ID order [Zulu Alpha]", kind, names)
+		}
+	}
+	if len(report.TopGenres) != 2 || report.TopGenres[0].Name != "alpha" || report.TopGenres[0].Plays != 2 || report.TopGenres[1].Name != "Zulu" || report.TopGenres[1].Plays != 2 {
+		t.Errorf("genres = %+v; want alpha and Zulu with 2 plays each", report.TopGenres)
+	}
 }
