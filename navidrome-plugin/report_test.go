@@ -88,3 +88,35 @@ func TestAggregateReport(t *testing.T) {
 		}
 	}
 }
+
+func TestAggregateReportCalendarBoundaries(t *testing.T) {
+	t.Parallel()
+
+	settings, err := wrapped.ResolveRefresh(func(key string) (string, bool) {
+		values := map[string]string{"ingest_url": testIngestURL(), "ingest_token": "token", "report_timezone": "Asia/Nicosia"}
+		value, ok := values[key]
+		return value, ok
+	}, 2026, time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plays := []host.ScrobbleRef{
+		{MediaFileID: "outside", SubmissionTime: settings.StartUnix - 1},
+		{MediaFileID: "missing", SubmissionTime: settings.StartUnix},
+		{MediaFileID: "outside", SubmissionTime: settings.EndUnix},
+		{MediaFileID: "missing", SubmissionTime: settings.EndUnix - 1},
+	}
+	for month := time.February; month <= time.November; month++ {
+		// Local midnight belongs to the new month even when UTC is still in the previous month.
+		instant := time.Date(2026, month, 1, 0, 0, 0, 0, settings.Location)
+		plays = append(plays, host.ScrobbleRef{MediaFileID: "missing", SubmissionTime: instant.Unix()})
+	}
+	report := wrapped.AggregateReport(settings, plays, nil)
+	want := [12]int{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 0}
+	if report.MonthlyPlays != want || report.TotalPlays != 12 || report.UnresolvedPlays != 12 || report.UniqueTracks != 1 {
+		t.Errorf("unexpected monthly report: %+v; want months %v and 12 unresolved plays", report, want)
+	}
+	if report.FirstPlay == nil || report.FirstPlay.Unix() != settings.StartUnix || report.FirstPlay.In(settings.Location).Month() != time.January {
+		t.Errorf("first play = %v; want inclusive local January 1", report.FirstPlay)
+	}
+}
