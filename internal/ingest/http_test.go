@@ -515,7 +515,7 @@ func TestUploadSnapshotReplacement(t *testing.T) {
 	}
 
 	atLimit := strings.Replace(emptyUpload, "04:00:00.001Z", "12:05:00.000Z", 1)
-	checkUpload(atLimit, http.StatusNoContent)
+	checkUpload(strings.Replace(atLimit, `"sam"`, `"SAM"`, 1), http.StatusNoContent)
 	checkUpload(validUpload, http.StatusNoContent)
 	checkUpload(strings.Replace(emptyUpload, `"year":2026`, `"year":2025`, 1), http.StatusNoContent)
 	latest := readSnapshot(t, q, 2026)
@@ -555,5 +555,13 @@ func TestConcurrentUploadsKeepNewestSnapshot(t *testing.T) {
 	latest := readSnapshot(t, db.New(pool), 2026)
 	if latest.report.GeneratedAtUnix != 1796097600001 || latest.report.TotalPlays != 0 || len(latest.rankings) != 0 {
 		t.Fatalf("concurrent uploads left the wrong snapshot: %+v", latest)
+	}
+	if len(latest.months) != 12 {
+		t.Fatalf("concurrent uploads left %d months, want 12", len(latest.months))
+	}
+	for i, month := range latest.months {
+		if month.Month != int64(i+1) || month.Plays != 0 {
+			t.Fatalf("concurrent uploads left a mixed month: %+v", month)
+		}
 	}
 }
