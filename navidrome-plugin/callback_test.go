@@ -260,5 +260,49 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	}
 	for _, stub := range mocks {
 		stub.AssertExpectations(t)
+		*stub = mock.Mock{}
+	}
+
+	// Queue a backfill for both existing listeners, then remove Alice before
+	// either worker starts. Her old report must remain available to her.
+	jobs = nil
+	pdk.PDKMock.On("GetConfig", "report_timezone").Return("Asia/Nicosia", true).Twice()
+	pdk.PDKMock.On("GetConfig", "report_year").Return("2025", true).Once()
+	pdk.PDKMock.On("GetConfig", "ingest_url").Return(endpoint, true).Once()
+	pdk.PDKMock.On("GetConfig", "ingest_token").Return("test-token", true).Once()
+	pdk.PDKMock.On("Log", pdk.LogInfo, mock.Anything).Return().Once()
+	pdk.PDKMock.On("Log", pdk.LogDebug, mock.Anything).Return().Once()
+	host.UsersMock.On("GetUsers").Return(users, nil).Once()
+	host.UsersMock.On("GetUsers").Return([]host.User{{UserName: "bob"}}, nil).Twice()
+	for _, user := range users {
+		payload := []byte(fmt.Sprintf(`{"username":%q,"year":2025}`, user.UserName))
+		host.TaskMock.On("Enqueue", "refresh", payload).Return(user.UserName, nil).
+			Run(func(args mock.Arguments) {
+				jobs = append(jobs, taskworker.TaskExecuteRequest{QueueName: "refresh", Payload: args.Get(1).([]byte)})
+			}).Once()
+	}
+	host.ScrobbleRetrieverMock.On("GetScrobbles", "bob", bounds).Return(plays, &next, nil).Once()
+	host.ScrobbleRetrieverMock.On("GetScrobbles", "bob", next).Return(append(plays, missing), nil, nil).Once()
+	host.MatcherMock.On("MatchSongs", songs, host.MatchOptions{Username: "bob"}).Return([]*types.Track{track, nil}, nil).Once()
+	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=mf-track&size=512&u=bob").Return("", nil, nil).Once()
+	host.SubsonicAPIMock.On("CallRaw", "getCoverArt?id=al-album&size=512&u=bob").Return("", nil, nil).Once()
+	host.HTTPMock.On("Send", mock.Anything).Return(&host.HTTPResponse{StatusCode: http.StatusNoContent}, nil).Once()
+	if err := plugin.OnCallback(callback); err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 2 {
+		t.Fatalf("queued %d backfill jobs, want 2", len(jobs))
+	}
+	if result, err := plugin.OnTaskExecute(jobs[0]); err != nil || result != "skipped: listener no longer assigned" {
+		t.Fatalf("opted-out listener returned %q, %v", result, err)
+	}
+	if result, err := plugin.OnTaskExecute(jobs[1]); err != nil || result != "" {
+		t.Fatalf("assigned listener returned %q, %v", result, err)
+	}
+	if !bytes.Equal(alice, read("alice")) {
+		t.Fatal("opting out changed the previously published report")
+	}
+	for _, stub := range mocks {
+		stub.AssertExpectations(t)
 	}
 }
