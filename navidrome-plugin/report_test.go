@@ -45,6 +45,94 @@ func TestAggregateDuration(t *testing.T) {
 	}
 }
 
+func TestAggregateDurationCoverage(t *testing.T) {
+	t.Parallel()
+	settings, err := wrapped.ResolveRefresh(func(key string) (string, bool) {
+		values := map[string]string{"ingest_url": testIngestURL(), "ingest_token": "token", "report_timezone": "Asia/Nicosia"}
+		value, ok := values[key]
+		return value, ok
+	}, 2026, time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jan := settings.StartUnix
+	feb := time.Date(2026, time.February, 1, 0, 0, 0, 0, settings.Location).Unix()
+	tracks := map[string]*types.Track{
+		"a":        {ID: "a", Title: "A", AlbumID: "one", Album: "One", Duration: 180},
+		"b":        {ID: "b", Title: "B", AlbumID: "one", Album: "One", Duration: 240},
+		"c":        {ID: "c", Title: "C", AlbumID: "two", Album: "Two", Duration: 1.2345},
+		"no-album": {ID: "d", Title: "D", Duration: 0.0005},
+		"invalid":  {ID: "e", Title: "E", AlbumID: "two", Album: "Two", Duration: math.NaN()},
+	}
+	tracks["alias"] = tracks["b"]
+	plays := []host.ScrobbleRef{
+		{MediaFileID: "a", SubmissionTime: jan}, {MediaFileID: "a", SubmissionTime: feb - 1},
+		{MediaFileID: "a", SubmissionTime: feb}, {MediaFileID: "b", SubmissionTime: jan},
+		{MediaFileID: "alias", SubmissionTime: feb}, {MediaFileID: "c", SubmissionTime: feb},
+		{MediaFileID: "no-album", SubmissionTime: feb}, {MediaFileID: "invalid", SubmissionTime: feb},
+		{MediaFileID: "missing", SubmissionTime: feb},
+		{MediaFileID: "a", SubmissionTime: jan - 1}, {MediaFileID: "a", SubmissionTime: settings.EndUnix},
+	}
+	report, err := wrapped.AggregateReportWithError(settings, plays, tracks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.TotalPlays != 9 || report.UniqueTracks != 7 || report.UnresolvedPlays != 1 ||
+		report.MonthlyPlays != [12]int{3, 6} || report.MonthlyDurationMS != [12]int64{600000, 421236} ||
+		report.MonthlyDurationKnownPlays != [12]int64{3, 4} {
+		t.Errorf("unexpected monthly totals: %+v", report)
+	}
+	for _, tc := range []struct {
+		kind string
+		got  string
+		want string
+	}{
+		{"tracks", mustJSON(t, report.TopTracks), `[{"name":"A","plays":3,"duration_ms":540000,"duration_known_plays":3},{"name":"B","plays":2,"duration_ms":480000,"duration_known_plays":2},{"name":"C","plays":1,"duration_ms":1235,"duration_known_plays":1},{"name":"D","plays":1,"duration_ms":1,"duration_known_plays":1},{"name":"E","plays":1,"duration_ms":0,"duration_known_plays":0}]`},
+		{"albums", mustJSON(t, report.TopAlbums), `[{"name":"One","plays":5,"duration_ms":1020000,"duration_known_plays":5},{"name":"Two","plays":2,"duration_ms":1235,"duration_known_plays":1}]`},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s = %s; want %s", tc.kind, tc.got, tc.want)
+		}
+	}
+}
+
+func mustJSON(t *testing.T, value any) string {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestAggregateInvalidDurations(t *testing.T) {
+	t.Parallel()
+	settings, err := wrapped.ResolveRefresh(func(key string) (string, bool) {
+		values := map[string]string{"ingest_url": testIngestURL(), "ingest_token": "token", "report_timezone": "UTC"}
+		value, ok := values[key]
+		return value, ok
+	}, 2026, time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		duration float64
+	}{
+		{"zero", 0}, {"negative", -1}, {"rounds to zero", 0.0004},
+		{"nan", math.NaN()}, {"positive infinity", math.Inf(1)}, {"negative infinity", math.Inf(-1)},
+		{"too large", 1e20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			report, err := wrapped.AggregateReportWithError(settings, []host.ScrobbleRef{{MediaFileID: "a", SubmissionTime: settings.StartUnix}}, map[string]*types.Track{"a": {ID: "a", Title: "A", Duration: tc.duration}})
+			if err != nil || report.TotalPlays != 1 || report.MonthlyDurationMS[0] != 0 || report.MonthlyDurationKnownPlays[0] != 0 || len(report.TopTracks) != 1 || *report.TopTracks[0].DurationKnownPlays != 0 {
+				t.Errorf("report = %+v, error = %v; want one play with unknown duration", report, err)
+			}
+		})
+	}
+}
+
 func TestAggregateReport(t *testing.T) {
 	t.Parallel()
 
