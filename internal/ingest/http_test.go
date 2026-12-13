@@ -133,7 +133,11 @@ func TestUploadHTTPValidation(t *testing.T) {
 func TestUploadSnapshotValidation(t *testing.T) {
 	t.Parallel()
 
-	route, _ := newUploadRoute(t)
+	route, pool := newUploadRoute(t)
+	if response := post(t.Context(), route, validUpload, authorization, "application/json"); response.Code != http.StatusNoContent {
+		t.Fatalf("seed upload got %d: %s", response.Code, response.Body)
+	}
+	q := db.New(pool)
 	nicosiaWinter := time.FixedZone("EET", 2*60*60)
 	start := time.Date(2026, time.January, 1, 0, 0, 0, 0, nicosiaWinter)
 	cutoff := time.Date(2026, time.December, 1, 0, 0, 0, 0, nicosiaWinter)
@@ -153,12 +157,16 @@ func TestUploadSnapshotValidation(t *testing.T) {
 		{"process timezone", "Asia/Nicosia", "Local", http.StatusBadRequest},
 		{"bad schema", `"schema_version":1`, `"schema_version":2`, http.StatusBadRequest},
 		{"bad year", `"year":2026`, `"year":10000`, http.StatusBadRequest},
+		{"zero year", `"year":2026`, `"year":0`, http.StatusBadRequest},
+		{"future skew boundary", generatedAt, `"2026-12-01T12:05:00Z"`, http.StatusNoContent},
+		{"beyond future skew boundary", generatedAt, `"2026-12-01T12:05:00.001Z"`, http.StatusBadRequest},
 		{"out of range generation", generatedAt, `"9999-12-31T23:59:59.999-01:00"`, http.StatusBadRequest},
 		{"missing generation", `"generated_at":` + generatedAt + ",", "", http.StatusBadRequest},
 		{"null generation", generatedAt, "null", http.StatusBadRequest},
 		{"numeric generation", generatedAt, "1796097600000", http.StatusBadRequest},
 		{"submillisecond generation", generatedAt, `"2026-12-01T04:00:00.001001Z"`, http.StatusBadRequest},
 		{"missing first play", `"first_play":` + firstPlay + ",", "", http.StatusBadRequest},
+		{"null first play", firstPlay, "null", http.StatusNoContent},
 		{"numeric first play", firstPlay, "1767466800000", http.StatusBadRequest},
 		{"malformed first play", firstPlay, `"2026-01-03"`, http.StatusBadRequest},
 		{"submillisecond first play", firstPlay, `"2026-01-03T19:00:00.001001Z"`, http.StatusBadRequest},
@@ -166,6 +174,12 @@ func TestUploadSnapshotValidation(t *testing.T) {
 		{"unknown key", `"year":2026`, `"year":2026,"listener_uuid":"id"`, http.StatusBadRequest},
 		{"duplicate key", `"year":2026`, `"year":2026,"year":2026`, http.StatusBadRequest},
 		{"missing unique tracks", `"unique_tracks":3,`, "", http.StatusBadRequest},
+		{"null unique tracks", `"unique_tracks":3`, `"unique_tracks":null`, http.StatusBadRequest},
+		{"missing total plays", `"total_plays":4,`, "", http.StatusBadRequest},
+		{"null total plays", `"total_plays":4`, `"total_plays":null`, http.StatusBadRequest},
+		{"negative total plays", `"total_plays":4`, `"total_plays":-1`, http.StatusBadRequest},
+		{"missing unresolved plays", `"unresolved_plays":1,`, "", http.StatusBadRequest},
+		{"null unresolved plays", `"unresolved_plays":1`, `"unresolved_plays":null`, http.StatusBadRequest},
 		{"too many unique tracks", `"unique_tracks":3`, `"unique_tracks":5`, http.StatusBadRequest},
 		{"negative unresolved plays", `"unresolved_plays":1`, `"unresolved_plays":-1`, http.StatusBadRequest},
 		{"too many unresolved plays", `"unresolved_plays":1`, `"unresolved_plays":5`, http.StatusBadRequest},
@@ -179,6 +193,8 @@ func TestUploadSnapshotValidation(t *testing.T) {
 		{"ascending ranks", `"plays":2},{"name":"Second","plays":1`, `"plays":1},{"name":"Second","plays":2`, http.StatusBadRequest},
 		{"zero plays in entry", `"name":"Second","plays":1`, `"name":"Second","plays":0`, http.StatusBadRequest},
 		{"missing entry name", `"name":"Second",`, "", http.StatusBadRequest},
+		{"null entry name", `"name":"Second"`, `"name":null`, http.StatusBadRequest},
+		{"negative plays in entry", `"name":"Second","plays":1`, `"name":"Second","plays":-1`, http.StatusBadRequest},
 		{"null ranking entry", `{"name":"Second","plays":1}`, "null", http.StatusBadRequest},
 		{"null ranking", `[{"name":"Artist","plays":3}]`, "null", http.StatusBadRequest},
 		{"too many entries", `{"name":"Artist","plays":3}`, strings.Repeat(`{"name":"Artist","plays":1},`, 20) + `{"name":"Artist","plays":1}`, http.StatusBadRequest},
@@ -195,9 +211,15 @@ func TestUploadSnapshotValidation(t *testing.T) {
 				t.Fatalf("fixture does not contain %q", tc.old)
 			}
 			body := strings.Replace(validUpload, tc.old, tc.replacement, 1)
+			before := readSnapshot(t, q, 2026)
 			response := post(t.Context(), route, body, authorization, "application/json")
 			if response.Code != tc.status {
 				t.Fatalf("got %d, want %d: %s", response.Code, tc.status, response.Body)
+			}
+			if tc.status == http.StatusBadRequest {
+				if after := readSnapshot(t, q, 2026); !reflect.DeepEqual(after, before) {
+					t.Fatalf("invalid upload changed the snapshot: %+v", after)
+				}
 			}
 		})
 	}
