@@ -102,7 +102,10 @@ func refreshListener(settings refreshSettings, username string, started time.Tim
 	if err != nil {
 		return errors.New("match scrobbled tracks failed")
 	}
-	report := aggregateReport(settings, scrobbles, tracks)
+	report, err := aggregateReport(settings, scrobbles, tracks)
+	if err != nil {
+		return fmt.Errorf("aggregate report: %w", err)
+	}
 	if err := uploadSnapshot(host.HTTPSend, host.SubsonicAPICallRaw, settings, username, started, report); err != nil {
 		return fmt.Errorf("upload snapshot: %w", err)
 	}

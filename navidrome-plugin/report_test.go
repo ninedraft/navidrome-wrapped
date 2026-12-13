@@ -3,6 +3,7 @@ package main_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -10,6 +11,39 @@ import (
 	"github.com/navidrome/navidrome/plugins/pdk/go/types"
 	wrapped "github.com/ninedraft/navidrome-wrapped/navidrome-plugin"
 )
+
+func TestAggregateDuration(t *testing.T) {
+	t.Parallel()
+	settings, err := wrapped.ResolveRefresh(func(key string) (string, bool) {
+		values := map[string]string{"ingest_url": testIngestURL(), "ingest_token": "token", "report_timezone": "UTC"}
+		value, ok := values[key]
+		return value, ok
+	}, 2026, time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plays := []host.ScrobbleRef{
+		{MediaFileID: "known", SubmissionTime: settings.StartUnix},
+		{MediaFileID: "known", SubmissionTime: settings.StartUnix},
+		{MediaFileID: "unknown", SubmissionTime: settings.StartUnix},
+		{MediaFileID: "missing", SubmissionTime: settings.StartUnix},
+	}
+	tracks := map[string]*types.Track{
+		"known":   {ID: "a", AlbumID: "album", Duration: 1.2345},
+		"unknown": {ID: "b", AlbumID: "album", Duration: math.Inf(1)},
+	}
+	report, err := wrapped.AggregateReportWithError(settings, plays, tracks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.MonthlyDurationMS[0] != 2470 || report.MonthlyDurationKnownPlays[0] != 2 || *report.TopAlbums[0].DurationMS != 2470 || *report.TopAlbums[0].DurationKnownPlays != 2 || report.UnresolvedPlays != 1 {
+		t.Fatalf("unexpected duration report: %+v, album %+v", report, report.TopAlbums[0])
+	}
+	tracks["known"].Duration = 5e15
+	if _, err := wrapped.AggregateReportWithError(settings, plays, tracks); err == nil {
+		t.Fatal("expected overflow to fail aggregation")
+	}
+}
 
 func TestAggregateReport(t *testing.T) {
 	t.Parallel()
@@ -51,9 +85,9 @@ func TestAggregateReport(t *testing.T) {
 		{MediaFileID: "excluded", SubmissionTime: settings.EndUnix},
 	}, resolved)
 	want := `{"timezone":"Asia/Nicosia","first_play":"2026-01-02T23:59:59Z","total_plays":5,` +
-		`"unique_tracks":4,"unresolved_plays":1,"monthly_plays":[3,2,0,0,0,0,0,0,0,0,0,0],` +
-		`"top_tracks":[{"name":"Song","artist_name":"Primary & Guest","plays":2},{"name":"Other","plays":2}],` +
-		`"top_artists":[{"name":"Primary","plays":2}],"top_albums":[{"name":"Release","artist_name":"Various","plays":4}],` +
+		`"unique_tracks":4,"unresolved_plays":1,"monthly_plays":[3,2,0,0,0,0,0,0,0,0,0,0],"monthly_duration_ms":[0,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_known_plays":[0,0,0,0,0,0,0,0,0,0,0,0],` +
+		`"top_tracks":[{"name":"Song","artist_name":"Primary & Guest","plays":2,"duration_ms":0,"duration_known_plays":0},{"name":"Other","plays":2,"duration_ms":0,"duration_known_plays":0}],` +
+		`"top_artists":[{"name":"Primary","plays":2}],"top_albums":[{"name":"Release","artist_name":"Various","plays":4,"duration_ms":0,"duration_known_plays":0}],` +
 		`"top_genres":[{"name":"Rock","plays":4},{"name":"Alternative","plays":2}]}`
 	got, err := json.Marshal(report)
 	if err != nil || string(got) != want {
@@ -62,7 +96,7 @@ func TestAggregateReport(t *testing.T) {
 
 	empty, err := json.Marshal(wrapped.AggregateReport(settings, nil, nil))
 	want = `{"timezone":"Asia/Nicosia","first_play":null,"total_plays":0,"unique_tracks":0,"unresolved_plays":0,` +
-		`"monthly_plays":[0,0,0,0,0,0,0,0,0,0,0,0],"top_tracks":[],"top_artists":[],"top_albums":[]}`
+		`"monthly_plays":[0,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_ms":[0,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_known_plays":[0,0,0,0,0,0,0,0,0,0,0,0],"top_tracks":[],"top_artists":[],"top_albums":[]}`
 	if err != nil || string(empty) != want {
 		t.Fatalf("empty report = %s, %v; want %s", empty, err, want)
 	}

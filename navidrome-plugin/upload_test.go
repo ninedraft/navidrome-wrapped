@@ -32,7 +32,7 @@ func TestUploadSnapshot(t *testing.T) {
 	report := wrapped.AggregateReport(settings, nil, nil)
 	const want = `{"navidrome_username":"sam","schema_version":1,"year":2025,"generated_at":"2026-12-05T04:00:00.123Z",` +
 		`"report":{"timezone":"UTC","first_play":null,"total_plays":0,"unique_tracks":0,"unresolved_plays":0,` +
-		`"monthly_plays":[0,0,0,0,0,0,0,0,0,0,0,0],"top_tracks":[],"top_artists":[],"top_albums":[]}}`
+		`"monthly_plays":[0,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_ms":[0,0,0,0,0,0,0,0,0,0,0,0],"monthly_duration_known_plays":[0,0,0,0,0,0,0,0,0,0,0,0],"top_tracks":[],"top_artists":[],"top_albums":[]}}`
 
 	for _, tt := range []struct {
 		name     string
