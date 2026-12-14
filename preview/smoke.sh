@@ -44,30 +44,33 @@ expect() {
     fi
 }
 
-curl -fsS --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$nav/"
-jq -n --rawfile password "$dir/fixture-admin.password" \
-    '{username:"fixture-admin", password:($password|rtrimstr("\n"))}' |
-    curl -fsS -H 'Content-Type: application/json' --data-binary @- "$nav/auth/createAdmin" |
-    jq -er '"X-ND-Authorization: Bearer " + (.token // error("missing admin token"))' > "$dir/admin-header"
-restricted_library=1
-if [ -z "${PREVIEW_MISSING_IMPORT:-}" ]; then
-    restricted_library=$(admin --data '{"name":"Restricted fixture","path":"/restricted"}' "$nav/api/library" | jq -er .id)
-fi
-for user in listener-a listener-b listener-no-report; do
-    libraries='[1]'
-    if [ "$user" = listener-a ] && [ "$restricted_library" != 1 ]; then
-        libraries="[1,$restricted_library]"
-    fi
-    jq -n --arg user "$user" --rawfile password "$dir/$user.password" \
-        '{userName:$user, name:$user, password:($password|rtrimstr("\n")), isAdmin:false}' |
-        admin --data-binary @- "$nav/api/user" | jq -er .id > "$dir/$user.id"
+prepare_listeners() {
+    curl -fsS --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$nav/"
+    jq -n --rawfile password "$dir/fixture-admin.password" \
+        '{username:"fixture-admin", password:($password|rtrimstr("\n"))}' |
+        curl -fsS -H 'Content-Type: application/json' --data-binary @- "$nav/auth/createAdmin" |
+        jq -er '"X-ND-Authorization: Bearer " + (.token // error("missing admin token"))' > "$dir/admin-header"
+    restricted_library=1
     if [ -z "${PREVIEW_MISSING_IMPORT:-}" ]; then
-        jq -n --argjson libraries "$libraries" '{libraryIds:$libraries}' |
-            admin -X PUT --data-binary @- "$nav/api/user/$(cat "$dir/$user.id")/library" >/dev/null
+        restricted_library=$(admin --data '{"name":"Restricted fixture","path":"/restricted"}' "$nav/api/library" | jq -er .id)
     fi
-    printf 'machine wrapped-proxy-preview.test login %s password %s\n' "$user" "$(cat "$dir/$user.password")" \
-        > "$dir/$user.netrc"
-done
+    for user in listener-a listener-b listener-no-report; do
+        libraries='[1]'
+        if [ "$user" = listener-a ] && [ "$restricted_library" != 1 ]; then
+            libraries="[1,$restricted_library]"
+        fi
+        jq -n --arg user "$user" --rawfile password "$dir/$user.password" \
+            '{userName:$user, name:$user, password:($password|rtrimstr("\n")), isAdmin:false}' |
+            admin --data-binary @- "$nav/api/user" | jq -er .id > "$dir/$user.id"
+        if [ -z "${PREVIEW_MISSING_IMPORT:-}" ]; then
+            jq -n --argjson libraries "$libraries" '{libraryIds:$libraries}' |
+                admin -X PUT --data-binary @- "$nav/api/user/$(cat "$dir/$user.id")/library" >/dev/null
+        fi
+        printf 'machine wrapped-proxy-preview.test login %s password %s\n' "$user" "$(cat "$dir/$user.password")" \
+            > "$dir/$user.netrc"
+    done
+}
+prepare_listeners
 
 plugin_config() {
     jq -n --argjson enabled "$1" --argjson year "$2" --arg url "$3" --rawfile token "$dir/ingest-token" \
@@ -93,55 +96,64 @@ if [ -n "${PREVIEW_MISSING_IMPORT:-}" ]; then
     exit 0
 fi
 
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-    songs=$(subsonic listener-b search3 --data 'query=Fixture' | jq -c '[.searchResult3.song[]?.id]')
-    if [ "$(printf '%s' "$songs" | jq length)" -eq 2 ]; then break; fi
-    sleep 1
-done
-test "$(printf '%s' "$songs" | jq length)" -eq 2
-first=$(printf '%s' "$songs" | jq -er '.[0]')
-second=$(printf '%s' "$songs" | jq -er '.[1]')
-for date in 1718409600000 1750000000000; do
-    for user in listener-a listener-b; do
-        subsonic "$user" scrobble --data "id=$first&time=$date&submission=true" > /dev/null
-    done
-    subsonic listener-a scrobble --data "id=$second&time=$((date + 10000))&submission=true" > /dev/null
-done
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-    restricted=$(subsonic listener-a search3 --data 'query=Restricted' | jq -r '.searchResult3.song[0].id // empty')
-    if [ -n "$restricted" ]; then break; fi
-    sleep 1
-done
-test -n "$restricted"
-subsonic listener-b search3 --data 'query=Restricted' | jq -e '.searchResult3.song | length == 0' >/dev/null
-subsonic listener-a scrobble --data "id=$restricted&time=1750000000000&submission=true" >/dev/null
-# More than one history page, including equal timestamps at the page boundary.
-awk -v id="$first" 'BEGIN { for (i=0;i<1000;i++) printf "%sid=%s&time=1750000000000",(i ? "&" : ""),id }' > "$dir/scrobbles.form"
-for _ in 1 2 3 4 5; do
-    subsonic listener-a scrobble --data "@$dir/scrobbles.form" --data 'submission=true' >/dev/null
-done
-# Midnight for the 2025 window in Europe/Nicosia is 22:00 UTC on both boundaries.
-for timestamp in 1735682399000 1735682400000 1764539999000 1764540000000; do
-    subsonic listener-a scrobble --data "id=$first&time=$timestamp&submission=true" >/dev/null
-done
-subsonic listener-no-report scrobble --data "id=$first&time=1750000000000&submission=true" >/dev/null
-
-for year in 2024 2025; do
-    set_plugin false "$year"
-    set_plugin true "$year"
-    reports=0
+wait_for_fixture_tracks() {
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-        reports=$(query_reports "SELECT count(*) FROM reports WHERE year=$year;")
-        if [ "$reports" -eq 2 ]; then break; fi
+        songs=$(subsonic listener-b search3 --data 'query=Fixture' | jq -c '[.searchResult3.song[]?.id]')
+        if [ "$(printf '%s' "$songs" | jq length)" -eq 2 ]; then break; fi
         sleep 1
     done
-    if [ "$reports" -ne 2 ]; then
-        printf 'Expected two %s reports, got %s.\n' "$year" "$reports" >&2
-        exit 1
-    fi
-done
-compose logs --no-color navidrome | grep -E 'Scheduled recurring task.*cron="0 4 \* \* \*".*scheduleID=nightly'
-test "$(query_reports 'SELECT count(*) FROM listeners;')" -eq 2
+    test "$(printf '%s' "$songs" | jq length)" -eq 2
+    first=$(printf '%s' "$songs" | jq -er '.[0]')
+    second=$(printf '%s' "$songs" | jq -er '.[1]')
+}
+seed_plays() {
+    wait_for_fixture_tracks
+    for date in 1718409600000 1750000000000; do
+        for user in listener-a listener-b; do
+            subsonic "$user" scrobble --data "id=$first&time=$date&submission=true" > /dev/null
+        done
+        subsonic listener-a scrobble --data "id=$second&time=$((date + 10000))&submission=true" > /dev/null
+    done
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        restricted=$(subsonic listener-a search3 --data 'query=Restricted' | jq -r '.searchResult3.song[0].id // empty')
+        if [ -n "$restricted" ]; then break; fi
+        sleep 1
+    done
+    test -n "$restricted"
+    subsonic listener-b search3 --data 'query=Restricted' | jq -e '.searchResult3.song | length == 0' >/dev/null
+    subsonic listener-a scrobble --data "id=$restricted&time=1750000000000&submission=true" >/dev/null
+    # More than one history page, including equal timestamps at the page boundary.
+    awk -v id="$first" 'BEGIN { for (i=0;i<1000;i++) printf "%sid=%s&time=1750000000000",(i ? "&" : ""),id }' > "$dir/scrobbles.form"
+    for _ in 1 2 3 4 5; do
+        subsonic listener-a scrobble --data "@$dir/scrobbles.form" --data 'submission=true' >/dev/null
+    done
+    # Midnight for the 2025 window in Europe/Nicosia is 22:00 UTC on both boundaries.
+    for timestamp in 1735682399000 1735682400000 1764539999000 1764540000000; do
+        subsonic listener-a scrobble --data "id=$first&time=$timestamp&submission=true" >/dev/null
+    done
+    subsonic listener-no-report scrobble --data "id=$first&time=1750000000000&submission=true" >/dev/null
+}
+seed_plays
+
+collect_reports() {
+    for year in 2024 2025; do
+        set_plugin false "$year"
+        set_plugin true "$year"
+        reports=0
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            reports=$(query_reports "SELECT count(*) FROM reports WHERE year=$year;")
+            if [ "$reports" -eq 2 ]; then break; fi
+            sleep 1
+        done
+        if [ "$reports" -ne 2 ]; then
+            printf 'Expected two %s reports, got %s.\n' "$year" "$reports" >&2
+            exit 1
+        fi
+    done
+    compose logs --no-color navidrome | grep -E 'Scheduled recurring task.*cron="0 4 \* \* \*".*scheduleID=nightly'
+    test "$(query_reports 'SELECT count(*) FROM listeners;')" -eq 2
+}
+collect_reports
 
 listener_id() {
     query_reports "SELECT listener_uuid FROM listeners WHERE navidrome_username='$1';"
