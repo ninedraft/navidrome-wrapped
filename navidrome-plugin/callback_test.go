@@ -30,6 +30,31 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
+func TestCallbackEnqueueFailures(t *testing.T) {
+	mocks := []*mock.Mock{&pdk.PDKMock.Mock, &host.TaskMock.Mock, &host.UsersMock.Mock}
+	for _, stub := range mocks {
+		t.Cleanup(func() { *stub = mock.Mock{} })
+	}
+	pdk.PDKMock.On("GetConfig", "report_timezone").Return("UTC", true).Once()
+	pdk.PDKMock.On("GetConfig", "report_year").Return("2025", true).Once()
+	pdk.PDKMock.On("Log", pdk.LogInfo, mock.Anything).Return().Once()
+	host.UsersMock.On("GetUsers").Return([]host.User{{UserName: "alice"}, {UserName: "bob"}, {UserName: "carol"}}, nil).Once()
+	first, last := errors.New("first failure"), errors.New("last failure")
+	host.TaskMock.On("Enqueue", "refresh", []byte(`{"username":"alice","year":2025}`)).Return("", first).Once()
+	host.TaskMock.On("Enqueue", "refresh", []byte(`{"username":"bob","year":2025}`)).Return("job", nil).Once()
+	host.TaskMock.On("Enqueue", "refresh", []byte(`{"username":"carol","year":2025}`)).Return("", last).Once()
+
+	err := (wrapped.WrappedPlugin{}).OnCallback(scheduler.SchedulerCallbackRequest{ScheduleID: "on-load"})
+	if !errors.Is(err, first) || !errors.Is(err, last) ||
+		!strings.Contains(err.Error(), `enqueue Wrapped refresh for "alice" (2025)`) ||
+		!strings.Contains(err.Error(), `enqueue Wrapped refresh for "carol" (2025)`) {
+		t.Fatalf("callback error = %v, want both listener failures", err)
+	}
+	for _, stub := range mocks {
+		stub.AssertExpectations(t)
+	}
+}
+
 func TestRefreshPublishesSnapshots(t *testing.T) {
 	ctx := t.Context()
 	pool := testdb.Open(t)
