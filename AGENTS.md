@@ -3,14 +3,15 @@
 ## Project Structure
 
 - `navidrome-plugin/` contains the Go WASM plugin. `main.go` registers lifecycle and scheduler callbacks, and `manifest.json` declares Navidrome permissions.
-- `spec.md` defines the Navidrome v0.65.0 target, report format, SQLite schema, and planned web service. Check it before changing collection, storage, or API behavior.
+- `spec.md` defines the Navidrome v0.65.0 target, report format, SQLite schema, and web service. Check it before changing collection, storage, or API behavior.
 - The root `go.mod` requires Go 1.27.5 and pins the Navidrome PDK. The `Makefile` writes the installable plugin to the ignored `dist/` directory.
 
 ## Build and Development
 
 - `make build-plugin` builds the WASI module and packages it with its manifest as `dist/navidrome-wrapped.ndp`.
 - To smoke-test locally, copy the `.ndp` into the plugins directory of a Navidrome v0.65.0 test instance and enable it. Check the on-load refresh log and nightly schedule registration.
-- `go test ./...` runs package tests on the host. The bootstrap currently compiles with this command and has no test files.
+- `make build-service` builds the web service as `dist/navidrome-wrapped`.
+- `go test ./...` runs package tests on the host.
 
 ## Coding Style and Tests
 
