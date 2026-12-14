@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 )
 
 type testListener struct {
@@ -31,6 +32,49 @@ func (l *testListener) Close() error {
 }
 
 func (l *testListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+type blockingCloseListener struct {
+	*testListener
+	closing chan<- struct{}
+	unblock <-chan struct{}
+}
+
+func (l *blockingCloseListener) Close() error {
+	l.closing <- struct{}{}
+	<-l.unblock
+	return l.testListener.Close()
+}
+
+func TestServeShutsDownListenersConcurrently(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		closing := make(chan struct{}, 2)
+		unblock := make(chan struct{})
+		listeners := make(map[net.Listener]http.Handler)
+		for range 2 {
+			listener := &blockingCloseListener{
+				testListener: &testListener{started: make(chan struct{}), release: make(chan struct{}), err: net.ErrClosed},
+				closing:      closing,
+				unblock:      unblock,
+			}
+			listeners[listener] = http.NotFoundHandler()
+		}
+		done := make(chan error, 1)
+		go func() { done <- serve(ctx, listeners) }()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		if got := len(closing); got != len(listeners) {
+			t.Errorf("started %d shutdowns, want %d", got, len(listeners))
+		}
+		close(unblock)
+		if err := <-done; err != nil {
+			t.Fatalf("serve after cancellation: %v", err)
+		}
+	})
+}
 
 func TestServeStopsAllListenersOnCancellation(t *testing.T) {
 	t.Parallel()
