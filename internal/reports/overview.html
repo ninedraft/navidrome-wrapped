@@ -283,12 +283,12 @@
                 <span class="feature-rank" aria-hidden="true">{{.Place}}.</span>
                 <h3>{{.Name}}</h3>
                 <p class="feature-meta">
-                  <strong class="feature-stat">{{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}</strong>
+                  <strong class="feature-stat">{{template "play-count" .Plays}}</strong>
                   {{if not $singlePlay}}<span class="subtle">{{printf "%.1f" (percent .Plays $.Report.TotalPlays)}}% of recorded plays</span>{{end}}
                 </p>
               </div>
               {{else}}
-              <div class="rank-line"><span class="rank-copy">{{.Name}}</span><strong>{{number .Plays}}</strong></div>
+              {{template "simple-rank-line" .}}
               {{end}}
               <span class="rank-bar" style="--fill:{{percent .Plays $top.Plays}}%" aria-hidden="true"></span>
             </li>
@@ -311,14 +311,14 @@
                   <h3>{{.Name}}</h3>
                   <p class="feature-meta">
                     {{with .ArtistName}}<span class="subtle">{{.}}</span>{{end}}
-                    <strong class="feature-stat">{{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}<span class="rank-duration">{{rankDuration .}}</span></strong>
+                    <strong class="feature-stat">{{template "play-count" .Plays}}<span class="rank-duration">{{rankDuration .}}</span></strong>
                   </p>
                 </div>
               </div>
               {{else}}
               <div class="rank-line">
                 <span class="rank-copy">{{.Name}}{{with .ArtistName}} <small>· {{.}}</small>{{end}}</span>
-                <strong class="rank-stats">{{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}<span class="rank-duration">{{rankDuration .}}</span></strong>
+                <strong class="rank-stats">{{template "play-count" .Plays}}<span class="rank-duration">{{rankDuration .}}</span></strong>
               </div>
               {{end}}
             </li>
@@ -344,7 +344,7 @@
               <span class="album-rank">#{{.Place}}</span>
               {{template "cover" (and .CoverDigest (print $base "covers/" .CoverDigest))}}
               <div><h3>{{.Name}}</h3>{{with .ArtistName}} <p class="subtle">· {{.}}</p>{{end}}</div>
-              <strong class="album-plays">{{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}<span class="rank-duration">{{rankDuration .}}</span></strong>
+              <strong class="album-plays">{{template "play-count" .Plays}}<span class="rank-duration">{{rankDuration .}}</span></strong>
             </li>
           {{end}}
         </ol>
@@ -362,10 +362,10 @@
               <div class="feature">
                 <span class="feature-rank" aria-hidden="true">{{.Place}}.</span>
                 <h3>{{.Name}}</h3>
-                <p class="feature-meta"><strong class="feature-stat">{{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}}</strong></p>
+                <p class="feature-meta"><strong class="feature-stat">{{template "play-count" .Plays}}</strong></p>
               </div>
               {{else}}
-              <div class="rank-line"><span class="rank-copy">{{.Name}}</span><strong>{{number .Plays}}</strong></div>
+              {{template "simple-rank-line" .}}
               {{end}}
               <span class="rank-bar" style="--fill:{{percent .Plays $top.Plays}}%" aria-hidden="true"></span>
             </li>
@@ -396,7 +396,7 @@
         <div class="chart">
           <div class="months" role="group" aria-label="Plays by month">
             {{range $activity.Months}}
-            <button type="button" class="month" data-month="{{.Name}}"{{if .Peak}} data-peak{{end}} style="--fill:{{.Percent}}%" aria-label="{{.Name}}, {{number .Plays}} {{if eq .Plays 1}}play{{else}}plays{{end}} · {{.Duration}}">
+            <button type="button" class="month" data-month="{{.Name}}"{{if .Peak}} data-peak{{end}} style="--fill:{{.Percent}}%" aria-label="{{.Name}}, {{template "play-count" .Plays}} · {{.Duration}}">
               <span class="plot"><strong>{{number .Plays}}</strong><span class="bar" aria-hidden="true"></span></span><span>{{.Short}}</span>
             </button>
             {{end}}
@@ -584,3 +584,6 @@
 </html>
 
 {{define "cover"}}<span class="art">{{if .}}<img src="{{.}}" alt="" loading="lazy" decoding="async">{{else}}<span class="record" aria-hidden="true"></span>{{end}}</span>{{end}}
+
+{{define "play-count"}}{{number .}} {{if eq . 1}}play{{else}}plays{{end}}{{end}}
+{{define "simple-rank-line"}}<div class="rank-line"><span class="rank-copy">{{.Name}}</span><strong>{{number .Plays}}</strong></div>{{end}}
