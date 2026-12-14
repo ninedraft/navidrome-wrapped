@@ -31,6 +31,35 @@ type snapshotUpload struct {
 }
 
 func uploadSnapshot(send func(host.HTTPRequest) (*host.HTTPResponse, error), getCover func(string) (string, []byte, error), settings refreshSettings, username string, started time.Time, report reportBody) error {
+	body, err := encodeSnapshot(getCover, settings, username, started, report)
+	if err != nil {
+		return err
+	}
+	request := host.HTTPRequest{
+		Method:            http.MethodPost,
+		URL:               settings.IngestURL,
+		Body:              body,
+		NoFollowRedirects: true,
+		Headers: map[string]string{
+			"Content-Type":  "application/json",
+			"Authorization": "Bearer " + settings.IngestToken,
+		},
+	}
+	response, err := send(request)
+	if err != nil || (response.StatusCode >= 500 && response.StatusCode < 600) {
+		response, err = send(request)
+	}
+	if err != nil {
+		// Host errors may include request details.
+		return errors.New("HTTP transport failed on retry")
+	}
+	if response.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("ingest returned HTTP %d", response.StatusCode)
+	}
+	return nil
+}
+
+func encodeSnapshot(getCover func(string) (string, []byte, error), settings refreshSettings, username string, started time.Time, report reportBody) ([]byte, error) {
 	snapshot := snapshotUpload{
 		Username:      username,
 		SchemaVersion: 1,
@@ -40,10 +69,10 @@ func uploadSnapshot(send func(host.HTTPRequest) (*host.HTTPResponse, error), get
 	}
 	body, err := json.Marshal(snapshot)
 	if err != nil {
-		return fmt.Errorf("encode snapshot: %w", err)
+		return nil, fmt.Errorf("encode snapshot: %w", err)
 	}
 	if len(body) > protocol.MaxUploadBytes {
-		return errors.New("snapshot without covers exceeds 8 MiB")
+		return nil, errors.New("snapshot without covers exceeds 8 MiB")
 	}
 
 	remaining := protocol.MaxUploadBytes - len(body)
@@ -72,33 +101,12 @@ func uploadSnapshot(send func(host.HTTPRequest) (*host.HTTPResponse, error), get
 	if remaining < protocol.MaxUploadBytes-len(body) {
 		withCovers, err := json.Marshal(snapshot)
 		if err != nil {
-			return fmt.Errorf("encode snapshot with covers: %w", err)
+			return nil, fmt.Errorf("encode snapshot with covers: %w", err)
 		}
 		if len(withCovers) <= protocol.MaxUploadBytes {
 			body = withCovers
 		}
 	}
 
-	request := host.HTTPRequest{
-		Method:            http.MethodPost,
-		URL:               settings.IngestURL,
-		Body:              body,
-		NoFollowRedirects: true,
-		Headers: map[string]string{
-			"Content-Type":  "application/json",
-			"Authorization": "Bearer " + settings.IngestToken,
-		},
-	}
-	response, err := send(request)
-	if err != nil || (response.StatusCode >= 500 && response.StatusCode < 600) {
-		response, err = send(request)
-	}
-	if err != nil {
-		// Host errors may include request details.
-		return errors.New("HTTP transport failed on retry")
-	}
-	if response.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("ingest returned HTTP %d", response.StatusCode)
-	}
-	return nil
+	return body, nil
 }
