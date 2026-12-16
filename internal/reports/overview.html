@@ -469,6 +469,12 @@
       goTo(active + 1);
       if (next.disabled) previous.focus({preventScroll: true});
     });
+    deck.addEventListener("keydown", event => {
+      if (event.target !== deck || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      event.preventDefault();
+      goTo(active + (event.key === "ArrowRight" ? 1 : -1));
+    });
+    window.addEventListener("hashchange", openHash);
 
     async function cardPNG(slide) {
       const {width, height} = slide.getBoundingClientRect();
@@ -549,13 +555,6 @@
         }, 1800);
       }
     });
-
-    deck.addEventListener("keydown", event => {
-      if (event.target !== deck || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-      event.preventDefault();
-      goTo(active + (event.key === "ArrowRight" ? 1 : -1));
-    });
-    window.addEventListener("hashchange", openHash);
 
     const months = [...deck.querySelectorAll(".month")];
     const monthDetail = deck.querySelector(".month-detail");
