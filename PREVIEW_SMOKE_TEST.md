@@ -130,3 +130,36 @@ log. The durations include history retrieval, matching, and upload.
 All six uploads returned HTTP 204. The exports from the two builds matched
 after removing the generation timestamp, including the rankings, 5,000
 total plays, 5,000 unique tracks, and zero unresolved plays.
+
+## Gallery and Copy PNG verified on 2026-12-18
+
+Tested `f21347077d05e1535f50d7cb2d0c8fbde6facc13` on macOS with the
+Wrapped service handlers on loopback HTTPS. The fixture used a stubbed
+Navidrome credential response and ingested two synthetic reports for 2025 and
+2026. Each report contained two plays across January and February and one
+track with a solid magenta cover.
+
+| Browser | Gallery navigation | Tracks PNG | February activity PNG |
+| --- | --- | --- | --- |
+| Chromium 161.0.8219.4 | Desktop horizontal wheel | 992 × 1280 | 992 × 1280 |
+| Firefox 162.0.1 | Desktop horizontal wheel | 992 × 1280 | 992 × 1280 |
+| WebKit 27.2 (Playwright) | Desktop horizontal wheel | 992 × 1280 | 992 × 1280 |
+| Chromium 161.0.8219.4, Pixel 7 emulation | Touch scroll and taps | 776 × 840 | 776 × 1288 |
+| WebKit 27.2, iPhone 15 emulation | Deck scroll position and taps | 738 × 802 | 738 × 1204 |
+
+All five runs rejected an incorrect sign-in, opened the newest year after a
+successful sign-in, switched to 2025, kept the active card aligned after
+scrolling and navigation, and signed out. The Tracks card loaded the cover,
+and the Activity card selected February and displayed its one play. Every
+PNG had the expected 2× dimensions and fully opaque pixels. The Tracks
+PNG retained the magenta cover, and the Activity PNG showed February's
+selection and detail. A missing cover during export produced the failure
+message and enabled retry. Successful export displayed **Copied** and
+returned the button to **Copy PNG**.
+
+The browsers accepted native PNG clipboard writes. In Chromium, the pixel
+checks used clipboard readback. In Firefox and WebKit, they used the PNG
+payload passed to the successful write. Desktop Safari and physical iOS and
+Android browsers were outside this run. The available iOS simulator device
+definitions required an unavailable iOS 18.1 runtime. The WebKit mobile run
+set the deck scroll position directly and used taps for the controls.
