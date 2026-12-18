@@ -253,7 +253,7 @@ check_redaction() {
     done
 }
 
-if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
+check_synology() {
     mode=proxy
     host=wrapped-proxy-preview.test
     base="https://$host:$port"
@@ -332,115 +332,144 @@ if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
     fi
     check_redaction
     printf 'Packaged loopback ingest, peer isolation, HTTPS ownership, restart persistence and fresh uploads on port 8080 passed.\n'
+}
+
+check_sign_in() {
+    https -f "$base/" -H 'Remote-User: listener-a' > "$dir/sign-in.html"
+    grep -q 'autocomplete="current-password"' "$dir/sign-in.html"
+    expect 401 / -H "Origin: $base" --data 'username=listener-a&password=incorrect'
+    expect 403 / -H 'Origin: https://elsewhere.test' --data 'username=listener-a&password=incorrect'
+    bookmark="/wrapped/$(listener_id listener-a)/2024"
+    https -fL "$base$bookmark" > "$dir/bookmark.html"
+    grep -q "name=\"next\" value=\"$bookmark\"" "$dir/bookmark.html"
+    login listener-a "$bookmark"
+    login listener-b
+    login listener-no-report
+}
+
+check_sign_out_and_outage() {
+    expect 403 /logout -b "$dir/listener-a.cookies" -H 'Sec-Fetch-Site: cross-site' --data ''
+    as_user listener-a expect 200 "$bookmark"
+    expect 303 /logout -b "$dir/listener-a.cookies" -c "$dir/signed-out.cookies" -H "Origin: $base" --data ''
+    as_user listener-a expect 302 "$bookmark"
+
+    compose stop navidrome
+    expect 503 / -H "Origin: $base" --data 'username=listener-a&password=incorrect'
+    compose start navidrome
+    printf 'Navidrome mode passed credential rejection, outage, cross-origin, bookmark, and session revocation checks.\n'
+}
+
+check_sign_in_rate_limit() {
+    status=0
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        status=$(https -o /dev/null -w '%{http_code}' -H 'Origin: https://elsewhere.test' --data '' "$base/")
+        if [ "$status" = 429 ]; then break; fi
+        test "$status" = 403
+    done
+    test "$status" = 429
+    expect 200 /
+    printf 'The proxy rate-limited sign-in POSTs with 429 and continued to serve GET /.\n'
+}
+
+check_ingest_limits() {
+    printf 'Authorization: Bearer %s\n' "$(cat "$dir/ingest-token")" > "$dir/ingest-header"
+    expect 401 /api/v1/reports -H 'Content-Type: application/json' --data '{}'
+    expect 401 /api/v1/reports -H 'Authorization: Bearer incorrect' -H 'Content-Type: application/json' --data '{}'
+    status=$(compose exec -T navidrome curl -sS --max-time 5 --cacert /preview-ca.crt \
+        -o /dev/null -w '%{http_code}' -H @- -H 'Content-Type: application/json' \
+        --data '{}' "$ingest" < "$dir/ingest-header")
+    test "$status" = 400
+    dd if=/dev/zero bs=1048576 count=8 2>/dev/null |
+        expect 400 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data-binary @-
+    { dd if=/dev/zero bs=1048576 count=8 2>/dev/null; printf x; } |
+        expect 413 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data-binary @-
+
+    status=0
+    compose exec -T navidrome curl -s --connect-timeout 2 -o /dev/null \
+        "http://${PREVIEW_PROXY_IP:-172.30.66.4}:8080/" || status=$?
+    test "$status" = 7
+    printf 'Ingest returned 401 without a bearer, 400 at 8 MiB, and 413 above 8 MiB. Direct backend connection refused.\n'
+}
+
+check_proxy_auth() {
+    export WRAPPED_AUTH_MODE=proxy
+    compose up -d --force-recreate --no-deps wrapped
+    mode=proxy
+    host=wrapped-proxy-preview.test
+    base="https://$host:$port"
+    as_user listener-a https -fL --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$base/"
+    expect 401 / -H 'Remote-User: listener-a'
+    expect 400 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data '{}'
+    check_reports
+}
+
+check_upload_replay() {
+    report_path="/api/v1/reports/$(listener_id listener-a)/2025/report.json"
+    as_user listener-a https -f "$base$report_path" > "$dir/report-before.json"
+    jq 'del(.listener_uuid) | .navidrome_username = "listener-a"' "$dir/report-before.json" > "$dir/replay.json"
+    expect 204 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data-binary "@$dir/replay.json"
+    jq '.generated_at = "2025-12-01T04:00:00Z"' "$dir/replay.json" |
+        expect 204 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data-binary @-
+    as_user listener-a https -f "$base$report_path" > "$dir/report-after.json"
+    cmp "$dir/report-before.json" "$dir/report-after.json"
+    printf 'Equal and stale uploads returned 204 and preserved the snapshot.\n'
+}
+
+check_session_restart() {
+    export WRAPPED_AUTH_MODE=navidrome
+    compose up -d --force-recreate --no-deps wrapped
+    host=wrapped-preview.test
+    base="https://$host:$port"
+    https -f --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$base/"
+    expect 401 "/api/v1/reports/$(listener_id listener-b)/2025/report.json" -b "$dir/listener-b.cookies"
+    printf 'A session issued before the service restart returned 401.\n'
+}
+
+check_ingest_failures() {
+    set_plugin false 2025
+    before=$(snapshot_versions)
+    set_plugin true 2025 https://wrapped-preview.test:18443/preview/redirect
+    wait_for_log 'ingest returned HTTP 307' 2
+    test "$(snapshot_versions)" = "$before"
+
+    set_plugin false 2025
+    set_plugin true 2025 https://wrapped-preview.test:18443/preview/unavailable
+    wait_for_log 'ingest returned HTTP 503' 2
+    test "$(compose logs --no-color proxy | grep -c 'POST /preview/unavailable HTTP/1.1" 503')" -eq 4
+    test "$(snapshot_versions)" = "$before"
+
+    if [ -n "${PREVIEW_ORIGINAL_PACKAGE:-}" ]; then
+        set_plugin false 2025
+        compose stop navidrome
+        mv "$dir/plugins/navidrome-wrapped.ndp" "$dir/granted.ndp"
+        cp "$PREVIEW_ORIGINAL_PACKAGE" "$dir/plugins/navidrome-wrapped.ndp"
+        compose start navidrome
+        curl -fsS --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$nav/"
+        set_plugin false 2025
+        set_plugin true 2025
+        wait_for_log 'HTTP transport failed on retry' 2
+        test "$(snapshot_versions)" = "$before"
+    else
+        set_plugin false 2025
+        set_plugin true 2025
+    fi
+
+    check_redaction
+    printf 'Redirect, retry and transport failures preserved existing reports. Fixture passwords and bearer were absent from logs.\n'
+}
+
+if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
+    check_synology
     exit 0
 fi
 
 mode=navidrome
-https -f "$base/" -H 'Remote-User: listener-a' > "$dir/sign-in.html"
-grep -q 'autocomplete="current-password"' "$dir/sign-in.html"
-expect 401 / -H "Origin: $base" --data 'username=listener-a&password=incorrect'
-expect 403 / -H 'Origin: https://elsewhere.test' --data 'username=listener-a&password=incorrect'
-bookmark="/wrapped/$(listener_id listener-a)/2024"
-https -fL "$base$bookmark" > "$dir/bookmark.html"
-grep -q "name=\"next\" value=\"$bookmark\"" "$dir/bookmark.html"
-login listener-a "$bookmark"
-login listener-b
-login listener-no-report
+check_sign_in
 check_reports
-
-expect 403 /logout -b "$dir/listener-a.cookies" -H 'Sec-Fetch-Site: cross-site' --data ''
-as_user listener-a expect 200 "$bookmark"
-expect 303 /logout -b "$dir/listener-a.cookies" -c "$dir/signed-out.cookies" -H "Origin: $base" --data ''
-as_user listener-a expect 302 "$bookmark"
-
-compose stop navidrome
-expect 503 / -H "Origin: $base" --data 'username=listener-a&password=incorrect'
-compose start navidrome
-printf 'Navidrome mode passed credential rejection, outage, cross-origin, bookmark, and session revocation checks.\n'
-
-status=0
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    status=$(https -o /dev/null -w '%{http_code}' -H 'Origin: https://elsewhere.test' --data '' "$base/")
-    if [ "$status" = 429 ]; then break; fi
-    test "$status" = 403
-done
-test "$status" = 429
-expect 200 /
-printf 'The proxy rate-limited sign-in POSTs with 429 and continued to serve GET /.\n'
-
-printf 'Authorization: Bearer %s\n' "$(cat "$dir/ingest-token")" > "$dir/ingest-header"
-expect 401 /api/v1/reports -H 'Content-Type: application/json' --data '{}'
-expect 401 /api/v1/reports -H 'Authorization: Bearer incorrect' -H 'Content-Type: application/json' --data '{}'
-status=$(compose exec -T navidrome curl -sS --max-time 5 --cacert /preview-ca.crt \
-    -o /dev/null -w '%{http_code}' -H @- -H 'Content-Type: application/json' \
-    --data '{}' "$ingest" < "$dir/ingest-header")
-test "$status" = 400
-dd if=/dev/zero bs=1048576 count=8 2>/dev/null |
-    expect 400 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data-binary @-
-{ dd if=/dev/zero bs=1048576 count=8 2>/dev/null; printf x; } |
-    expect 413 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data-binary @-
-
-status=0
-compose exec -T navidrome curl -s --connect-timeout 2 -o /dev/null \
-    "http://${PREVIEW_PROXY_IP:-172.30.66.4}:8080/" || status=$?
-test "$status" = 7
-printf 'Ingest returned 401 without a bearer, 400 at 8 MiB, and 413 above 8 MiB. Direct backend connection refused.\n'
-
-export WRAPPED_AUTH_MODE=proxy
-compose up -d --force-recreate --no-deps wrapped
-mode=proxy
-host=wrapped-proxy-preview.test
-base="https://$host:$port"
-as_user listener-a https -fL --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$base/"
-expect 401 / -H 'Remote-User: listener-a'
-expect 400 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data '{}'
-check_reports
-
-report_path="/api/v1/reports/$(listener_id listener-a)/2025/report.json"
-as_user listener-a https -f "$base$report_path" > "$dir/report-before.json"
-jq 'del(.listener_uuid) | .navidrome_username = "listener-a"' "$dir/report-before.json" > "$dir/replay.json"
-expect 204 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data-binary "@$dir/replay.json"
-jq '.generated_at = "2025-12-01T04:00:00Z"' "$dir/replay.json" |
-    expect 204 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data-binary @-
-as_user listener-a https -f "$base$report_path" > "$dir/report-after.json"
-cmp "$dir/report-before.json" "$dir/report-after.json"
-printf 'Equal and stale uploads returned 204 and preserved the snapshot.\n'
-
-export WRAPPED_AUTH_MODE=navidrome
-compose up -d --force-recreate --no-deps wrapped
-host=wrapped-preview.test
-base="https://$host:$port"
-https -f --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$base/"
-expect 401 "/api/v1/reports/$(listener_id listener-b)/2025/report.json" -b "$dir/listener-b.cookies"
-printf 'A session issued before the service restart returned 401.\n'
-
-set_plugin false 2025
-before=$(snapshot_versions)
-set_plugin true 2025 https://wrapped-preview.test:18443/preview/redirect
-wait_for_log 'ingest returned HTTP 307' 2
-test "$(snapshot_versions)" = "$before"
-
-set_plugin false 2025
-set_plugin true 2025 https://wrapped-preview.test:18443/preview/unavailable
-wait_for_log 'ingest returned HTTP 503' 2
-test "$(compose logs --no-color proxy | grep -c 'POST /preview/unavailable HTTP/1.1" 503')" -eq 4
-test "$(snapshot_versions)" = "$before"
-
-if [ -n "${PREVIEW_ORIGINAL_PACKAGE:-}" ]; then
-    set_plugin false 2025
-    compose stop navidrome
-    mv "$dir/plugins/navidrome-wrapped.ndp" "$dir/granted.ndp"
-    cp "$PREVIEW_ORIGINAL_PACKAGE" "$dir/plugins/navidrome-wrapped.ndp"
-    compose start navidrome
-    curl -fsS --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$nav/"
-    set_plugin false 2025
-    set_plugin true 2025
-    wait_for_log 'HTTP transport failed on retry' 2
-    test "$(snapshot_versions)" = "$before"
-else
-    set_plugin false 2025
-    set_plugin true 2025
-fi
-
-check_redaction
-printf 'Redirect, retry and transport failures preserved existing reports. Fixture passwords and bearer were absent from logs.\n'
+check_sign_out_and_outage
+check_sign_in_rate_limit
+check_ingest_limits
+check_proxy_auth
+check_upload_replay
+check_session_restart
+check_ingest_failures
