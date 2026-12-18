@@ -66,17 +66,33 @@ Open `/` to sign in with Navidrome and view your latest report. Set `WRAPPED_NAV
 
 Navidrome usernames are mutable. A new account that reuses a username can inherit the old account's report access unless you detach the old mapping first.
 
-Before changing or reusing a username, pause plugin refreshes for the affected account and let queued jobs finish. Stop the Wrapped service to end active sessions and prevent ingest during maintenance. Run the following commands as the service user, with `WRAPPED_DB_PATH` set to the existing, migrated database.
+Removing the plugin assignment opts the listener out of future refreshes. Saved reports stay available to the account until you detach the listener or delete the reports. In Navidrome sign-in mode, Wrapped sessions expire one hour after sign-in. An upstream password change, sign-out, or account deletion leaves existing Wrapped cookies valid until they expire. Stop every Wrapped instance to invalidate all local sessions. In proxy mode, revoke the departing account's access and sessions at the authenticating proxy before allowing the username to be reused.
 
-```sh
-navidrome-wrapped listeners --offline list
-navidrome-wrapped listeners --offline rename UUID NEW_USERNAME
-navidrome-wrapped listeners --offline detach UUID
-```
+### Offboard an account
 
-Use the UUID shown by `list`. For the same account, use `rename` to keep its report URLs and saved reports under the new username. For account removal or username reuse, use `detach` to revoke access to the old reports while retaining them in SQLite. The next upload for the freed name creates a new UUID. Run `list` again to verify the mapping before restarting Wrapped and resuming collection for the intended account.
+1. Reserve the username during maintenance. In Navidrome's Plugins UI, remove the departing account from Wrapped's user assignment. If **All users** is enabled, switch to explicit assignments that exclude the account. Leave the plugin enabled for remaining assigned listeners while its queue drains.
+2. Verify that pending and running refreshes have drained. On Navidrome v0.65.0, run this from the Navidrome host or container as a user with read access to its plugin data, replacing `NAVIDROME_DATA_FOLDER` with the actual data path. Wait for a successful result of zero. Pending jobs persist across restarts. If the plugin was disabled when the last assignment was removed and work remains, keep the username reserved until the queue can drain with the departing account excluded. [Navidrome v0.65.0 queue storage](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/host_taskqueue.go)
 
-To delete saved reports, pause plugin refreshes for the listener, drain or cancel queued jobs, and stop Wrapped. Preview the affected years before confirming deletion.
+   ```sh
+   sqlite3 -readonly "NAVIDROME_DATA_FOLDER/plugins/navidrome-wrapped/taskqueue.db" \
+     "SELECT count(*) FROM tasks WHERE queue_name = 'refresh' AND status IN ('pending', 'running');"
+   ```
+
+3. Stop Wrapped and revoke the departing account's sign-in at the identity source. Run the following commands as the Wrapped service user, with `WRAPPED_DB_PATH` set to the existing, migrated database. Use the departing listener's UUID from the first `list`. Detaching frees the username and retains the old reports in SQLite. Verify the row now shows `(detached)` and the username is absent from the list.
+
+   ```sh
+   navidrome-wrapped listeners --offline list
+   navidrome-wrapped listeners --offline detach UUID
+   navidrome-wrapped listeners --offline list
+   ```
+
+4. Restart Wrapped before releasing the username. A new account that reuses it starts with no reports. Assign the replacement account to the plugin only if it opts in. Its first upload creates a new UUID.
+
+For a rename within the same account, drain the queue and stop Wrapped before using `navidrome-wrapped listeners --offline rename UUID NEW_USERNAME`. Verify the mapping with `list` before restarting. The existing UUID, report URLs, and snapshots follow the account to the new username.
+
+### Delete saved reports
+
+To delete saved reports, remove the plugin assignment, verify that refresh jobs have drained, and stop Wrapped as above. You can delete reports for a detached UUID during offboarding. Preview the affected years before confirming deletion.
 
 ```sh
 navidrome-wrapped listeners --offline delete-reports UUID 2025 --dry-run
