@@ -68,6 +68,18 @@ exits with status 0. Configuration errors exit with status 2. Database access,
 migrations, listener binding, and upstream TLS connections are deferred to
 normal service operation.
 
+Run `./navidrome-wrapped diagnose` with the same environment and service
+account to print the version and check configuration, state permissions, SQLite
+integrity, and upstream TLS. Keep Wrapped and other SQLite clients stopped for
+the entire check, or point `WRAPPED_DB_PATH` at a standalone
+[backup snapshot](BACKUP_RESTORE.md#back-up). The command opens SQLite read-only
+and skips it if journal sidecars are present. It allows ten seconds for SQLite
+and five seconds for a direct, certificate-verified TLS handshake with
+Navidrome. The handshake sends no credentials or HTTP request and is skipped
+in proxy authentication mode. Output excludes paths, URLs, credentials, and
+report data. Exit status is 0 when checks pass, 1 for a failed database or TLS
+check, and 2 for invalid configuration or state permissions.
+
 Run the examples from the directory containing `navidrome-wrapped`, as its
 service user. Create the private state directory and token once.
 

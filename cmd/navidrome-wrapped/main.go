@@ -214,19 +214,26 @@ func serve(ctx context.Context, listeners map[net.Listener]http.Handler) error {
 	return result
 }
 
-func main() {
-	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		revision := commit
-		if info, ok := debug.ReadBuildInfo(); ok && revision == "" {
-			for _, setting := range info.Settings {
-				if setting.Key == "vcs.revision" {
-					revision = setting.Value
-					break
-				}
+func printVersion() {
+	revision := commit
+	if info, ok := debug.ReadBuildInfo(); ok && revision == "" {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" {
+				revision = setting.Value
+				break
 			}
 		}
-		fmt.Printf("navidrome-wrapped %s (commit %s)\n", version, cmp.Or(revision, "unknown"))
+	}
+	fmt.Printf("navidrome-wrapped %s (commit %s)\n", version, cmp.Or(revision, "unknown"))
+}
+
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		printVersion()
 		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "diagnose" {
+		os.Exit(diagnose(context.Background()))
 	}
 	checkConfig := len(os.Args) == 2 && os.Args[1] == "check-config"
 	if len(os.Args) > 1 && !checkConfig {
