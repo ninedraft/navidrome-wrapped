@@ -2,6 +2,99 @@
 
 Yearly listening reports for Navidrome. See the [project specification](spec.md) for the report format and deployment settings.
 
+## Quick start for an existing Navidrome server
+
+Use Navidrome v0.65.0 and a separate HTTPS name for Wrapped, such as
+`wrapped.example.com`. This guide uses Navidrome accounts for sign-in. Wrapped
+must reach your existing Navidrome HTTPS base URL, including any base path, and
+Navidrome must reach the Wrapped HTTPS endpoint. Both connections need trusted
+TLS certificates. If you use SSO in front of Navidrome, make sure Wrapped can
+reach an endpoint where Navidrome validates Subsonic credentials.
+[Deployment settings](spec.md#deployment) · [Experimental Synology DSM setup](#synology-dsm-7)
+
+### 1. Get the artifacts and start Wrapped
+
+From the [releases page](https://github.com/ninedraft/navidrome-wrapped/releases),
+download `navidrome-wrapped.ndp` and either the service archive for your OS and
+architecture or the published container image for the same release. Compare
+the downloads' SHA-256 hashes with the release checksum file. For the image,
+use the release's [multi-platform digest](#production-container-image). If a
+release is unavailable, [build from source](#build) or use the
+[isolated preview](preview/README.md).
+
+- **Docker Compose** — Follow the [Compose deployment](#docker-compose-deployment)
+  to start the service and its HTTPS proxy. Use the deployment files from the
+  same release tag.
+- **Linux with systemd** — Follow the [systemd deployment](#linux-systemd-deployment)
+  to run the binary as a dedicated service account.
+- **Foreground binary** — Extract the archive into a new directory. In that
+  directory, run the following as the unprivileged user that will run Wrapped.
+  Replace the example URL with your Navidrome HTTPS base URL. Keep the token
+  file private and reuse it across restarts.
+
+  ```sh
+  umask 077
+  mkdir -p -m 700 state
+  (set -C; openssl rand -hex 32 > state/ingest-token)
+  WRAPPED_DB_PATH="$PWD/state/wrapped.sqlite" \
+    WRAPPED_INGEST_TOKEN_FILE="$PWD/state/ingest-token" \
+    WRAPPED_NAVIDROME_URL=https://navidrome.example.com \
+    ./navidrome-wrapped
+  ```
+
+For a binary installation, use the [Nginx example](deploy/nginx.conf) in the
+proxy's `http` context. Set `server_name` to your Wrapped hostname, remove
+`default_server` from the `listen` directives when adding it to a shared
+proxy, and point the TLS directives to your certificate chain and key.
+It forwards to Wrapped on `127.0.0.1:8080`, preserves the public host,
+strips client identity headers, rate-limits sign-in, and forwards the ingest
+bearer token. Keep the backend port private. Run `nginx -t` before reloading
+the proxy. Open
+`https://wrapped.example.com/` and check that the sign-in form loads before
+enabling the plugin. [Proxy settings](spec.md#deployment)
+
+### 2. Install and configure the Navidrome plugin
+
+1. On the existing Navidrome server, set `EnableScrobbleHistory = true`
+   and `Plugins.Enabled = true` if needed. The equivalent environment
+   variables are `ND_ENABLESCROBBLEHISTORY=true` and `ND_PLUGINS_ENABLED=true`.
+   Restart Navidrome if you changed its settings. Wrapped can only count
+   history that Navidrome recorded.
+2. Copy `navidrome-wrapped.ndp` into Navidrome's `Plugins.Folder` (by default
+   `plugins` under `DataFolder`) and give the Navidrome process read access.
+   If Navidrome runs in a container, copy it into the mounted plugin folder.
+   The standard package can reach public addresses. If the Wrapped hostname
+   resolves to a private address from Navidrome, build the plugin with the
+   [hostname and private IP or CIDR grant](spec.md#deployment) before copying it.
+   [Navidrome v0.65.0 plugin HTTP permissions](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#http)
+3. As a Navidrome admin, open **Plugins**, click **Rescan**, and open the
+   settings for **Navidrome Wrapped**. Set **HTTPS ingest URL** to
+   `https://wrapped.example.com/api/v1/reports` and **Ingest token** to the
+   contents of the token file created for the service. Set **Report timezone**
+   to an IANA name such as `Europe/Nicosia`, or leave it at `UTC`. Leave
+   **On-load backfill year** blank for the current year, or enter a past year
+   to verify with history you already have.
+4. Assign the opted-in listener accounts and grant access to the libraries
+   whose tracks should appear in their reports. Each listener also needs
+   access to those libraries in Navidrome. Save the settings and enable the
+   plugin. [Navidrome plugin setup](https://www.navidrome.org/docs/usage/features/plugins/)
+
+### 3. Verify the first report
+
+Check the Navidrome log for `Wrapped refresh requested for` after enabling.
+The plugin queues one refresh per assigned listener and processes the jobs
+one at a time. If you use the Nginx example, a `POST /api/v1/reports` with
+status `204` in the proxy access log confirms an accepted upload.
+
+Open `https://wrapped.example.com/` and sign in as an assigned listener
+using their Navidrome credentials. Check the report year and a known play
+recorded from January 1 through November 30 in the report timezone. A saved
+report can show zero plays if there is no history in that window. If the page
+says **No report available yet**, check that the listener was assigned and
+look for refresh or upload errors in the Navidrome log. The plugin refreshes
+again nightly at 04:00 Navidrome server time. If you ran a one-time backfill,
+clear **On-load backfill year** after verifying it.
+
 ## Supported Navidrome versions
 
 | Version tested | Status |
@@ -25,6 +118,8 @@ With Go 1.27.5 and Make installed, run these from the repository root.
 | `make check-spk` | Builds and checks both SPKs and both plugin manifests |
 
 SPK builds also need jq.
+
+## Deployment
 
 ### Production container image
 
@@ -113,15 +208,9 @@ Nginx's network namespace and stores SQLite in the `wrapped-state` volume.
    docker compose up -d
    ```
 
-4. Install the release's `navidrome-wrapped.ndp` on your existing Navidrome
-   server. Enable plugins and scrobble history, grant the plugin the appropriate
-   listeners and libraries, and set **Ingest URL** to
-   `https://wrapped.example.com/api/v1/reports`. Use the contents of
-   `private/ingest-token` as **Ingest Token**. If the endpoint resolves to a
-   private address from Navidrome, follow the
-   [private endpoint permissions](spec.md#deployment) before building the plugin.
-   Enable the plugin, then sign in at `https://wrapped.example.com/` as an
-   assigned listener and check for the first report after refresh.
+
+Continue with [plugin setup](#2-install-and-configure-the-navidrome-plugin)
+using `private/ingest-token` as the token file.
 
 Nginx accepts HTTPS ingest on the same origin and forwards the bearer token for
 validation. It strips incoming identity headers and rate-limits sign-in POSTs
@@ -169,11 +258,9 @@ sudo systemctl enable --now navidrome-wrapped.service
 sudo journalctl -u navidrome-wrapped.service -b
 ```
 
-Use the public HTTPS URL ending in `/api/v1/reports` as the plugin's
-**Ingest URL** and the root-owned token file's contents as **Ingest Token**.
-Follow the [plugin setup steps](#docker-compose-deployment) for listener and
-library assignments, then sign in through the proxy to check the first
-report. systemd supplies Wrapped with a private read-only copy of the token.
+Continue with [plugin setup](#2-install-and-configure-the-navidrome-plugin)
+using `/etc/navidrome-wrapped/ingest-token` as the token file.
+systemd supplies Wrapped with a private read-only copy of the token.
 It creates `/var/lib/navidrome-wrapped` with mode `0700` for the database
 and its SQLite sidecar files. `systemctl stop` retains that directory and
 `systemctl restart` reloads the token and configuration.
@@ -204,7 +291,7 @@ The snapshot writes service archives and checksums to `dist/goreleaser/`, the st
 
 ## Synology DSM 7
 
-The SPKs are built for DSM 7.0-41890 or later on x86-64 and 64-bit ARM. Installation requires a native DSM package named `navidrome` at v0.65.0 or later. As of December 12, 2026, SynoCommunity publishes v0.64.2-12, so its current package does not satisfy the dependency. Package Center installation and upgrade still need verification on a NAS or Virtual DSM with a compatible Navidrome package. [SynoCommunity package listing](https://synocommunity.com/package/navidrome) · [DSM package architectures](https://help.synology.com/developer-guide/appendix/platarchs.html)
+The experimental SPKs are built for DSM 7.0-41890 or later on x86-64 and 64-bit ARM. Installation requires a native DSM package named `navidrome` at v0.65.0 or later. As of December 12, 2026, SynoCommunity publishes v0.64.2-12, so its current package does not satisfy the dependency. Package Center installation and upgrade still need verification on a NAS or Virtual DSM with a compatible Navidrome package. [SynoCommunity package listing](https://synocommunity.com/package/navidrome) · [DSM package architectures](https://help.synology.com/developer-guide/appendix/platarchs.html)
 
 1. In DSM Package Center, manually install the Wrapped SPK for your NAS architecture and start it. The package creates its bearer token under `/var/packages/navidrome-wrapped/var/private/ingest-token` on first start. The default ingest endpoint is `http://127.0.0.1:18080/api/v1/reports`. If that port is in use, write an available port into the package's `private/ingest-port` file and restart Wrapped. Both packages must share the NAS network namespace.
 2. Extract `navidrome-wrapped.ndp` from the SPK's `package.tgz` and copy it to the configured `Plugins.Folder` with the Navidrome account's read access. Check `/var/packages/navidrome/var/navidrome.toml` for `DataFolder` and the plugin folder. The default is `plugins` under `DataFolder`. Enable plugins and scrobble history. Rescan in Navidrome's Plugins UI, set **Ingest URL** to the local endpoint, and enter the token in the plugin settings. Grant the plugin the appropriate listeners and libraries, then enable it. Navidrome schedules an on-load refresh and the nightly run. Keep the filename and existing grants when replacing a previously installed Wrapped plugin. [SynoCommunity Navidrome paths](https://docs.synocommunity.com/packages/navidrome/#data-locations) · [Navidrome plugins](https://www.navidrome.org/docs/usage/features/plugins/)
