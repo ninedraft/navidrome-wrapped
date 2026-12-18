@@ -76,6 +76,15 @@ navidrome-wrapped listeners --offline detach UUID
 
 Use the UUID shown by `list`. For the same account, use `rename` to keep its report URLs and saved reports under the new username. For account removal or username reuse, use `detach` to revoke access to the old reports while retaining them in SQLite. The next upload for the freed name creates a new UUID. Run `list` again to verify the mapping before restarting Wrapped and resuming collection for the intended account.
 
+To delete saved reports, pause plugin refreshes for the listener, drain or cancel queued jobs, and stop Wrapped. Preview the affected years before confirming deletion.
+
+```sh
+navidrome-wrapped listeners --offline delete-reports UUID 2025 --dry-run
+navidrome-wrapped listeners --offline delete-reports UUID 2025 --confirm
+```
+
+Replace the year with `all` in both commands to delete every saved report for that UUID. Repeat the dry run to verify deletion before restarting Wrapped. Keep the listener unassigned from the plugin to prevent later refreshes from recreating deleted reports. Deleted rows can leave traces in SQLite files. Manage existing backups separately, since restoring an older backup can restore the deleted reports.
+
 ## Generate database code
 
 Install the pinned sqlc version with `mise install --locked`. The lockfile covers Linux and macOS on x64 and arm64.

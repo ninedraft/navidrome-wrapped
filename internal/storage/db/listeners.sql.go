@@ -10,6 +10,20 @@ import (
 	"database/sql"
 )
 
+const deleteReport = `-- name: DeleteReport :exec
+DELETE FROM reports WHERE listener_uuid = ? AND year = ?
+`
+
+type DeleteReportParams struct {
+	ListenerUUID string
+	Year         int64
+}
+
+func (q *Queries) DeleteReport(ctx context.Context, arg DeleteReportParams) error {
+	_, err := q.exec(ctx, q.deleteReportStmt, deleteReport, arg.ListenerUUID, arg.Year)
+	return err
+}
+
 const detachListener = `-- name: DetachListener :execrows
 UPDATE listeners
 SET navidrome_username = NULL
@@ -22,6 +36,40 @@ func (q *Queries) DetachListener(ctx context.Context, listenerUuid string) (int6
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listListenerReportYears = `-- name: ListListenerReportYears :many
+SELECT year FROM reports
+WHERE listener_uuid = ? AND (CAST(?2 AS INTEGER) = 0 OR year = ?2)
+ORDER BY year
+`
+
+type ListListenerReportYearsParams struct {
+	ListenerUUID string
+	Year         int64
+}
+
+func (q *Queries) ListListenerReportYears(ctx context.Context, arg ListListenerReportYearsParams) ([]int64, error) {
+	rows, err := q.query(ctx, q.listListenerReportYearsStmt, listListenerReportYears, arg.ListenerUUID, arg.Year)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var year int64
+		if err := rows.Scan(&year); err != nil {
+			return nil, err
+		}
+		items = append(items, year)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listListeners = `-- name: ListListeners :many

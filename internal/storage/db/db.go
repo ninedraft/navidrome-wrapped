@@ -24,6 +24,9 @@ func New(db DBTX) *Queries {
 func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	q := Queries{db: db}
 	var err error
+	if q.deleteReportStmt, err = db.PrepareContext(ctx, deleteReport); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteReport: %w", err)
+	}
 	if q.deleteReportMonthsStmt, err = db.PrepareContext(ctx, deleteReportMonths); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteReportMonths: %w", err)
 	}
@@ -60,6 +63,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.insertReportRankingStmt, err = db.PrepareContext(ctx, insertReportRanking); err != nil {
 		return nil, fmt.Errorf("error preparing query InsertReportRanking: %w", err)
 	}
+	if q.listListenerReportYearsStmt, err = db.PrepareContext(ctx, listListenerReportYears); err != nil {
+		return nil, fmt.Errorf("error preparing query ListListenerReportYears: %w", err)
+	}
 	if q.listListenersStmt, err = db.PrepareContext(ctx, listListeners); err != nil {
 		return nil, fmt.Errorf("error preparing query ListListeners: %w", err)
 	}
@@ -83,6 +89,11 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 
 func (q *Queries) Close() error {
 	var err error
+	if q.deleteReportStmt != nil {
+		if cerr := q.deleteReportStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteReportStmt: %w", cerr)
+		}
+	}
 	if q.deleteReportMonthsStmt != nil {
 		if cerr := q.deleteReportMonthsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteReportMonthsStmt: %w", cerr)
@@ -141,6 +152,11 @@ func (q *Queries) Close() error {
 	if q.insertReportRankingStmt != nil {
 		if cerr := q.insertReportRankingStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing insertReportRankingStmt: %w", cerr)
+		}
+	}
+	if q.listListenerReportYearsStmt != nil {
+		if cerr := q.listListenerReportYearsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listListenerReportYearsStmt: %w", cerr)
 		}
 	}
 	if q.listListenersStmt != nil {
@@ -212,6 +228,7 @@ func (q *Queries) queryRow(ctx context.Context, stmt *sql.Stmt, query string, ar
 type Queries struct {
 	db                          DBTX
 	tx                          *sql.Tx
+	deleteReportStmt            *sql.Stmt
 	deleteReportMonthsStmt      *sql.Stmt
 	deleteReportRankingsStmt    *sql.Stmt
 	deleteUnreferencedCoverStmt *sql.Stmt
@@ -224,6 +241,7 @@ type Queries struct {
 	insertListenerStmt          *sql.Stmt
 	insertReportMonthStmt       *sql.Stmt
 	insertReportRankingStmt     *sql.Stmt
+	listListenerReportYearsStmt *sql.Stmt
 	listListenersStmt           *sql.Stmt
 	listReportMonthsStmt        *sql.Stmt
 	listReportRankingsStmt      *sql.Stmt
@@ -236,6 +254,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 	return &Queries{
 		db:                          tx,
 		tx:                          tx,
+		deleteReportStmt:            q.deleteReportStmt,
 		deleteReportMonthsStmt:      q.deleteReportMonthsStmt,
 		deleteReportRankingsStmt:    q.deleteReportRankingsStmt,
 		deleteUnreferencedCoverStmt: q.deleteUnreferencedCoverStmt,
@@ -248,6 +267,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		insertListenerStmt:          q.insertListenerStmt,
 		insertReportMonthStmt:       q.insertReportMonthStmt,
 		insertReportRankingStmt:     q.insertReportRankingStmt,
+		listListenerReportYearsStmt: q.listListenerReportYearsStmt,
 		listListenersStmt:           q.listListenersStmt,
 		listReportMonthsStmt:        q.listReportMonthsStmt,
 		listReportRankingsStmt:      q.listReportRankingsStmt,

@@ -14,3 +14,11 @@ WHERE listener_uuid = sqlc.arg(listener_uuid) AND navidrome_username IS NOT NULL
 UPDATE listeners
 SET navidrome_username = NULL
 WHERE listener_uuid = ? AND navidrome_username IS NOT NULL;
+
+-- name: ListListenerReportYears :many
+SELECT year FROM reports
+WHERE listener_uuid = ? AND (CAST(sqlc.arg(year) AS INTEGER) = 0 OR year = sqlc.arg(year))
+ORDER BY year;
+
+-- name: DeleteReport :exec
+DELETE FROM reports WHERE listener_uuid = ? AND year = ?;

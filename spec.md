@@ -40,7 +40,7 @@ If a supported Navidrome API exposes the stable account ID, the plugin can send 
 
 Open `/` to sign in and view the newest saved report. The gallery's year selector lists the signed-in listener's saved years. A listener without a report sees **No report available yet**. In Navidrome mode, a signed-out report bookmark returns to that report after sign-in. Unauthenticated exports and covers return `401`, and reports, exports, and covers requested by another listener return `404`. Removing the plugin assignment stops future refreshes and retains existing snapshots.
 
-Future work will allow listeners to delete their saved snapshots.
+Operators can delete a specific year or all saved snapshots for a listener UUID using the [offline listener command](README.md#offline-listener-maintenance). Preview the selected years with a dry run and confirm explicitly. The deletion transaction removes the selected snapshots and their dependent rows, and removes affected cover blobs once no ranking references them. Later uploads can recreate snapshots for an assigned listener. Backups have their own retention and deletion procedures.
 
 ## Snapshot
 
