@@ -312,6 +312,8 @@ Use the [backup, upgrade, and rollback procedures](BACKUP_RESTORE.md) to verify 
 
 The DSM 7 SPK uses proxy authentication and binds ingest to `127.0.0.1:18080` by default. It runs under a dedicated package account and keeps the SQLite file, bearer token, settings, and pre-upgrade backup under the package's private state directory. Navidrome runs as a separate native package on the same NAS network namespace. The administrator installs the bundled plugin and configures the HTTPS proxy. See the [DSM setup steps](README.md#synology-dsm-7).
 
+Optionally set `WRAPPED_PROBE_ADDR` to an unscoped literal loopback IP with a nonzero port for a dedicated operator listener in either topology. Keep it out of public proxy and port forwarding configurations. It starts after storage initialization. `GET /healthz` returns HTTP 200 without consulting SQLite or Navidrome. `GET /readyz` returns HTTP 200 when the SQLite report table can be read within one second and HTTP 503 on failure. Both probes return an empty body with `Cache-Control: no-store`.
+
 The WASM plugin and service binary embed Go's IANA timezone database as a fallback when system zoneinfo files are unavailable. [Go embedded timezone database](https://pkg.go.dev/time/tzdata)
 
 The Wrapped service allows up to 5 seconds to read request headers and 20 seconds to read the entire request, including an ingest body of up to 8 MiB. The 20-second budget applies from the start of the request at the backend. A proxy that buffers uploads needs its own client-facing time limits. [Go HTTP server timeouts](https://pkg.go.dev/net/http#Server)

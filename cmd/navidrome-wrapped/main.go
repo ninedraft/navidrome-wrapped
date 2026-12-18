@@ -56,6 +56,13 @@ func run() (int, error) {
 		return statusBadConfiguration, err
 	}
 	addr := cmp.Or(os.Getenv("WRAPPED_ADDR"), "127.0.0.1:8080")
+	probeAddr := os.Getenv("WRAPPED_PROBE_ADDR")
+	if probeAddr != "" {
+		bind, err := netip.ParseAddrPort(probeAddr)
+		if err != nil || !bind.Addr().IsLoopback() || bind.Addr().Zone() != "" || bind.Port() == 0 {
+			return statusBadConfiguration, errors.New("WRAPPED_PROBE_ADDR must use a literal loopback IP and nonzero port")
+		}
+	}
 	socket := os.Getenv("WRAPPED_REPORT_SOCKET")
 	if socket != "" {
 		bind, err := netip.ParseAddrPort(addr)
@@ -129,6 +136,14 @@ func run() (int, error) {
 			return 1, fmt.Errorf("restrict report socket: %w", err)
 		}
 		listeners[unix] = reportMux
+	}
+	if probeAddr != "" {
+		probe, err := net.Listen("tcp", probeAddr)
+		if err != nil {
+			return 1, fmt.Errorf("listen on probe address: %w", err)
+		}
+		defer func() { _ = probe.Close() }()
+		listeners[probe] = probeHandler(pool)
 	}
 	if err := serve(ctx, listeners); err != nil {
 		return 1, err

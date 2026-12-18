@@ -16,6 +16,7 @@ the service to load a changed environment or ingest token.
 | `WRAPPED_NAVIDROME_URL` | Required in `navidrome` mode | Absolute HTTPS base URL with a hostname, optional port and optional base path. URL credentials, query strings (including an empty `?`), and fragments are rejected. Wrapped appends `/rest/getUser`. Proxy mode ignores this variable. |
 | `WRAPPED_ADDR` | `127.0.0.1:8080` | TCP bind address in `host:port` form. Bracket IPv6 literals. With a report socket, use an unscoped literal loopback IP and a numeric port from 1 to 65535, such as `127.0.0.1:8080` or `[::1]:8080`. |
 | `WRAPPED_REPORT_SOCKET` | Unset | Optional absolute path for the report Unix socket. Leave unset to serve ingest and report routes on the TCP listener. When set, TCP serves ingest only and the socket serves reports, sign-in, exports, and covers. |
+| `WRAPPED_PROBE_ADDR` | Unset | Optional separate operator TCP listener. Use an unscoped literal loopback IP and a nonzero port, such as `127.0.0.1:8081` or `[::1]:8081`. |
 
 **SQLite state.** On Unix, the service user must own the immediate parent
 directory with mode `0700`. Existing database, `-wal`, `-shm`, and `-journal`
@@ -40,6 +41,22 @@ proxy runs under the same account. Wrapped creates the socket with mode
 `0660`. For group access, make sure the socket inherits the trusted group and
 the proxy can traverse the parent directories. The path must be unused at
 startup. Confirm the old process has stopped before removing a stale socket.
+
+**Operator probes.** Set `WRAPPED_PROBE_ADDR=127.0.0.1:8081` and run the
+checks from the service's host or container network namespace. Keep this
+listener out of public reverse proxy and port forwarding configurations.
+The same probe address works with either a shared TCP backend or a separate
+report socket.
+
+```sh
+curl -fsS http://127.0.0.1:8081/healthz
+curl -fsS http://127.0.0.1:8081/readyz
+```
+
+Both responses have empty bodies. Liveness returns HTTP 200 without contacting
+Navidrome or SQLite. Readiness returns HTTP 200 when it can read the initialized
+SQLite report table within one second, or HTTP 503 when the check fails. The
+listener starts after successful storage initialization.
 
 ## Authentication and startup examples
 
