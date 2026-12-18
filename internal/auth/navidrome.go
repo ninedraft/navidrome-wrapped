@@ -19,6 +19,7 @@ var errNavidromeUnavailable = errors.New("upstream sign-in is unavailable")
 type navidrome struct {
 	endpoint string
 	client   http.Client
+	inFlight chan struct{}
 }
 
 func newNavidrome(rawURL string) (*navidrome, error) {
@@ -29,6 +30,7 @@ func newNavidrome(rawURL string) (*navidrome, error) {
 	}
 	return &navidrome{
 		endpoint: u.JoinPath("rest/getUser").String(),
+		inFlight: make(chan struct{}, 8),
 		client: http.Client{
 			Timeout: 5 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -41,6 +43,12 @@ func newNavidrome(rawURL string) (*navidrome, error) {
 func (n *navidrome) authenticate(ctx context.Context, username, password string) (string, error) {
 	if strings.TrimSpace(username) == "" || password == "" {
 		return "", errInvalidCredentials
+	}
+	select {
+	case n.inFlight <- struct{}{}:
+		defer func() { <-n.inFlight }()
+	default:
+		return "", errNavidromeUnavailable
 	}
 	salt := rand.Text()
 	// Subsonic token authentication requires MD5 of the password followed by the salt.

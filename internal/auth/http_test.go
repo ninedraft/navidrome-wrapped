@@ -203,6 +203,43 @@ func TestNavidromeLoginTimeout(t *testing.T) {
 	})
 }
 
+func TestNavidromeLoginCapacity(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		identity, mux := navMode(t, "https://navidrome.example")
+		var started atomic.Int32
+		identity.SetTransportForTest(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if started.Add(1) <= 8 {
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(success))}, nil
+		}))
+		var workers sync.WaitGroup
+		for range 8 {
+			req := loginRequest(t, "valid", "/")
+			workers.Go(func() {
+				if res := serve(mux, req); res.Code != http.StatusServiceUnavailable {
+					t.Errorf("timed-out sign-in returned %d", res.Code)
+				}
+			})
+		}
+		synctest.Wait()
+		if got := started.Load(); got != 8 {
+			t.Fatalf("started %d upstream requests, want 8", got)
+		}
+		start := time.Now()
+		res := serve(mux, loginRequest(t, "valid", "/"))
+		if res.Code != http.StatusServiceUnavailable || time.Since(start) != 0 ||
+			res.Header().Get("Set-Cookie") != "" || started.Load() != 8 {
+			t.Fatal("saturated sign-in must return 503 immediately without contacting Navidrome or issuing a cookie")
+		}
+		workers.Wait()
+		loginCookie(t, mux, loginRequest(t, "valid", "/"))
+	})
+}
+
 func TestSessionCleanup(t *testing.T) {
 	t.Parallel()
 
@@ -247,7 +284,7 @@ func TestConcurrentSessions(t *testing.T) {
 	stop := identity.Start(t.Context())
 	defer stop()
 	var worker sync.WaitGroup
-	for range 32 {
+	for range 8 {
 		worker.Go(func() {
 			req := loginRequest(t, "valid", "/")
 			res := serve(mux, req)

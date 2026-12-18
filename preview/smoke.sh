@@ -383,19 +383,38 @@ check_sign_out_and_outage() {
     compose stop navidrome
     expect 503 / -H "Origin: $base" --data 'username=listener-a&password=incorrect'
     compose start navidrome
+    curl -fsS --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$nav/"
     printf 'Navidrome mode passed credential rejection, outage, cross-origin, bookmark, and session revocation checks.\n'
 }
 
 check_sign_in_rate_limit() {
     status=0
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-        status=$(https -o /dev/null -w '%{http_code}' -H 'Origin: https://elsewhere.test' --data '' "$base/")
+    for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        status=$(https -o /dev/null -w '%{http_code}' -H "Origin: $base" \
+            -H "X-Forwarded-For: 192.0.2.$attempt" -H "X-Real-IP: 192.0.2.$attempt" \
+            --data 'username=listener-a&password=wrapped-invalid-password-canary' "$base/")
         if [ "$status" = 429 ]; then break; fi
-        test "$status" = 403
+        # Navidrome can throttle the shared upstream address before the edge does.
+        case "$status" in
+            401|503) ;;
+            *) printf 'Unexpected failed sign-in status %s.\n' "$status" >&2; exit 1 ;;
+        esac
     done
-    test "$status" = 429
+    if [ "$status" != 429 ]; then
+        printf 'Expected the original client to receive 429, got %s.\n' "$status" >&2
+        exit 1
+    fi
     expect 200 /
-    printf 'The proxy rate-limited sign-in POSTs with 429 and continued to serve GET /.\n'
+    status=$(printf '%s' "$(cat "$dir/listener-b.password")" |
+        compose exec -T navidrome curl -sS --max-time 10 --cacert /preview-ca.crt \
+            -o /dev/null -w '%{http_code}' -H 'Origin: https://wrapped-preview.test:18443' \
+            --data-urlencode 'username=listener-b' --data-urlencode 'password@-' \
+            'https://wrapped-preview.test:18443/')
+    if [ "$status" != 303 ]; then
+        printf 'Expected the separate client to receive 303, got %s.\n' "$status" >&2
+        exit 1
+    fi
+    printf 'The proxy rejected failed sign-in traffic despite forged IP headers, served GET /, and accepted a valid sign-in from a separate client IP.\n'
 }
 
 check_ingest_limits() {

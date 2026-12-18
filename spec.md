@@ -323,7 +323,9 @@ For `wrapped.example.com`, configure the HTTPS proxy as follows.
 | `/`, `/logout`, report pages, exports, and covers | Strip `Remote-User`. Forward the public `Host`, including a nondefault port, and rate-limit `POST /` by client IP. | Require proxy authentication for reads. Overwrite `Remote-User` with the authenticated Navidrome username. |
 | `POST /api/v1/reports` | Forward `Authorization` for bearer-token validation. Allow up to 8 MiB and strip `Remote-User`. | Use the same ingest route rules. |
 
-Preserve `Cache-Control: private, no-store` in both modes. See the [preview Nginx configuration](preview/nginx.conf) for working examples of stripping or overwriting `Remote-User` and throttling the login form.
+Preserve `Cache-Control: private, no-store` in both modes. The preview edge allows 10 sign-in POSTs per minute per connection IP with a burst allowance of 10 and returns HTTP 429 above the limit. Use the peer address at a directly exposed edge. Behind another proxy, accept client-IP metadata only from explicitly trusted immediate proxies and restrict access to those proxies. Clients sharing an address share its allowance. See the [preview Nginx configuration](preview/nginx.conf).
+
+Wrapped admits up to eight concurrent Navidrome credential checks per process. When all slots are occupied, additional checks receive HTTP 503 immediately. Each admitted upstream request retains its five-second timeout. Navidrome v0.65.0 can still throttle clients targeting the same username together when it sees their credential requests from the same upstream address. Wrapped does not forward browser IP metadata to Navidrome. Verify the effect of those shared limits in the deployment topology. [Navidrome v0.65.0 middleware](https://github.com/navidrome/navidrome/blob/v0.65.0/server/subsonic/middlewares.go)
 
 ## Dependencies
 
