@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"syscall"
 	"time"
 	_ "time/tzdata" // Minimal service images may lack system zoneinfo files.
@@ -26,6 +27,12 @@ import (
 )
 
 const statusBadConfiguration = 2
+
+// GoReleaser sets these at link time.
+var (
+	version = "dev"
+	commit  string
+)
 
 func run() (int, error) {
 	path := os.Getenv("WRAPPED_DB_PATH")
@@ -179,6 +186,19 @@ func serve(ctx context.Context, listeners map[net.Listener]http.Handler) error {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		revision := commit
+		if info, ok := debug.ReadBuildInfo(); ok && revision == "" {
+			for _, setting := range info.Settings {
+				if setting.Key == "vcs.revision" {
+					revision = setting.Value
+					break
+				}
+			}
+		}
+		fmt.Printf("navidrome-wrapped %s (commit %s)\n", version, cmp.Or(revision, "unknown"))
+		return
+	}
 	if len(os.Args) > 1 {
 		if os.Args[1] != "listeners" {
 			slog.Error("unknown command", "command", os.Args[1])

@@ -36,8 +36,9 @@ build-spk: build-synology-plugin
 	@set -eu; \
 		build_dir=$$(mktemp -d dist/.spk.XXXXXX); \
 		trap 'rm -rf "$$build_dir"' EXIT; \
+		commit=$$(git rev-parse HEAD); \
 		for arch in amd64 arm64; do \
-			CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -buildvcs=false -o "$$build_dir/navidrome-wrapped" ./cmd/navidrome-wrapped; \
+			CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -buildvcs=false -ldflags "-X main.version=$(SPK_VERSION) -X main.commit=$$commit" -o "$$build_dir/navidrome-wrapped" ./cmd/navidrome-wrapped; \
 			go run ./synology/pack.go "$$arch" "$(SPK_VERSION)" "$(SPK_REVISION)" "$$build_dir/navidrome-wrapped"; \
 		done
 

@@ -292,6 +292,10 @@ unzip -Z1 dist/navidrome-wrapped.ndp
 
 The snapshot writes service archives and checksums to `dist/goreleaser/`, the standard plugin to `dist/navidrome-wrapped.ndp`, and the SPKs to `dist/synology/`.
 
+Run `navidrome-wrapped --version` to print the build version and source commit without loading service configuration. GoReleaser builds report the release or snapshot version and commit. A local `make build-service` reports `dev` and uses the checkout commit when Go embeds it, or `unknown` when it is unavailable.
+
+Before tagging a release, set the plugin manifest version to the tag's version without the leading `v`. Both plugin builds use that manifest version. For example, tag `v0.1.0` pairs service and plugin version `0.1.0` with DSM package version `0.1.0-<commit-count>`. The service inside the SPK reports the full build version and commit. During a snapshot build, DSM uses the numeric version and commit count in its package metadata, while the plugin still uses its checked-in manifest version.
+
 ## Synology DSM 7
 
 The experimental SPKs are built for DSM 7.0-41890 or later on x86-64 and 64-bit ARM. Installation requires a native DSM package named `navidrome` at v0.65.0 or later. As of December 12, 2026, SynoCommunity publishes v0.64.2-12, so its current package does not satisfy the dependency. Package Center installation and upgrade still need verification on a NAS or Virtual DSM with a compatible Navidrome package. [SynoCommunity package listing](https://synocommunity.com/package/navidrome) · [DSM package architectures](https://help.synology.com/developer-guide/appendix/platarchs.html)
