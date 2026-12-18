@@ -425,6 +425,42 @@ check_session_restart() {
     printf 'A session issued before the service restart returned 401.\n'
 }
 
+check_ingest_rotation() (
+    set_plugin false 2025
+    before=$(query_reports 'SELECT max(generated_at_unix) FROM reports WHERE year=2025;')
+    query_reports '.dump' > "$dir/rotation-before.sql"
+    previous=$(mktemp "$dir/previous-token.XXXXXX")
+    temporary=
+    trap 'rm -f "$previous"; if [ -n "$temporary" ]; then rm -f "$temporary"; fi' EXIT
+    cp "$dir/ingest-token" "$previous"
+    temporary=$(mktemp "$dir/ingest-token.XXXXXX")
+    openssl rand -hex 32 > "$temporary"
+    mv -f "$temporary" "$dir/ingest-token"
+
+    compose up -d --force-recreate --no-deps wrapped
+    https -f --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$base/"
+    expect 401 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data-binary "@$dir/replay.json"
+    printf 'Authorization: Bearer %s\n' "$(cat "$dir/ingest-token")" > "$dir/ingest-header"
+    expect 204 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data-binary "@$dir/replay.json"
+    query_reports '.dump' > "$dir/rotation-after.sql"
+    cmp "$dir/rotation-before.sql" "$dir/rotation-after.sql"
+
+    set_plugin false 2025
+    set_plugin true 2025
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        refreshed=$(query_reports "SELECT count(*) FROM reports WHERE year=2025 AND generated_at_unix > $before;")
+        if [ "$refreshed" -eq 2 ]; then break; fi
+        sleep 1
+    done
+    test "$refreshed" -eq 2
+    check_redaction
+    if grep -Fqf "$previous" "$dir/security.log"; then
+        printf 'The previous ingest token appeared in container logs.\n' >&2
+        exit 1
+    fi
+    printf 'Token rotation rejected the old bearer, accepted a replay with the replacement, preserved saved snapshots, and resumed uploads for both listeners.\n'
+)
+
 check_ingest_failures() {
     set_plugin false 2025
     before=$(snapshot_versions)
@@ -472,4 +508,5 @@ check_ingest_limits
 check_proxy_auth
 check_upload_replay
 check_session_restart
+check_ingest_rotation
 check_ingest_failures

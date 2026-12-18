@@ -62,6 +62,48 @@ Run the [isolated Navidrome v0.65.0 preview](preview/README.md) to generate fixt
 
 Open `/` to sign in with Navidrome and view your latest report. Set `WRAPPED_NAVIDROME_URL` to Navidrome's HTTPS base URL. For an existing authenticating proxy, set `WRAPPED_AUTH_MODE=proxy` on upgrade and keep the same SQLite file. See the [deployment settings](spec.md#deployment) for proxy headers and rate limits.
 
+## Rotate the ingest token
+
+1. Disable Wrapped in Navidrome's Plugins UI to pause collection. Keep the
+   plugin installed with the same listener and library assignments. Let any
+   upload already in flight finish before replacing the credential.
+2. From a private shell with tracing disabled, run the following as the Wrapped
+   service account. Set `WRAPPED_INGEST_TOKEN_FILE` to the service's token path
+   on the host. For DSM, use
+   `/var/packages/navidrome-wrapped/var/private/ingest-token`. For a file mounted
+   into a container, use the host source path and preserve the ownership needed
+   by the service to read the replacement file.
+
+   ```sh
+   (
+       set -eu
+       set +x
+       umask 077
+       token_file=${WRAPPED_INGEST_TOKEN_FILE:?set the host token file path}
+       temporary=$(mktemp "${token_file}.XXXXXX")
+       trap 'rm -f "$temporary"' EXIT
+       openssl rand -hex 32 > "$temporary"
+       mv -f "$temporary" "$token_file"
+   )
+   ```
+
+3. Restart Wrapped against the same SQLite state. On DSM, stop and start the
+   package in Package Center. With Docker Compose and a file-backed secret,
+   recreate the Wrapped container so it mounts the replacement file. In the
+   local preview, run
+   `docker compose -f preview/compose.yaml up -d --force-recreate --no-deps wrapped`
+   with the same project and fixture settings. Navidrome-mode listeners will
+   need to sign in again.
+   [Compose file-backed secrets](https://docs.docker.com/compose/how-tos/use-secrets/)
+4. Open the private token file through a trusted channel and paste its value into
+   **Ingest Token** in Navidrome's Wrapped plugin settings. Save the settings
+   while the plugin is disabled, then enable it. Keep the token out of command
+   arguments, shell history, and logs.
+5. Confirm that a saved report is still available and that the on-load refresh
+   uploads successfully. The [local preview smoke test](preview/README.md)
+   checks that the old bearer returns HTTP 401, the replacement accepts a
+   replay with HTTP 204, and the saved snapshots match before collection resumes.
+
 ## Offline listener maintenance
 
 Navidrome usernames are mutable. A new account that reuses a username can inherit the old account's report access unless you detach the old mapping first.

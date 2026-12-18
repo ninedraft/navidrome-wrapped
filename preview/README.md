@@ -22,7 +22,12 @@ each listener's cards, exports, and covers. It also checks bookmark return,
 invalid credentials, an upstream outage, logout, cross-origin submissions,
 forged headers, sign-in rate limiting, session invalidation on restart, bearer
 authentication, stale and repeated uploads, the 8 MiB limit, redirect refusal,
-retry after HTTP 503, and backend isolation.
+retry after HTTP 503, and backend isolation. It also rehearses
+[ingest token rotation](../README.md#rotate-the-ingest-token). With collection
+paused, it recreates Wrapped after atomically replacing the fixture token,
+checks that the old bearer returns 401 and the new one accepts a replay with
+204, and compares SQLite dumps before and after the replay. It then resumes
+the plugin and waits for fresh uploads from both synthetic listeners.
 
 Navidrome is at `http://127.0.0.1:14533`. Wrapped sign-in is at
 `https://wrapped-preview.test:18443`. During the proxy-mode checks, use
