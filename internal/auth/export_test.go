@@ -2,6 +2,8 @@ package auth
 
 import "net/http"
 
+func LocalReportForTest(destination string) string { return localReport(destination) }
+
 func (a *Auth) SetTransportForTest(transport http.RoundTripper) {
 	a.nav.client.Transport = transport
 }

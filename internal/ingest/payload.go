@@ -20,6 +20,10 @@ type reportUpload struct {
 	Report        reportBody `json:"report"`
 }
 
+func (upload *reportUpload) decode(data []byte) error {
+	return json.Unmarshal(data, upload, json.RejectUnknownMembers(true))
+}
+
 type reportBody struct {
 	Timezone                  string        `json:"timezone"`
 	FirstPlay                 nullableTime  `json:"first_play"`

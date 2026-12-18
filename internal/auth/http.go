@@ -112,7 +112,7 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func localReport(destination string) string {
-	u, err := url.ParseRequestURI(destination)
+	u, err := url.Parse(destination)
 	if err == nil && u.Path == destination && strings.HasPrefix(destination, "/wrapped/") &&
 		strings.Count(destination, "/") == 3 && !strings.Contains(destination, "\\") && path.Clean(destination) == destination {
 		return destination

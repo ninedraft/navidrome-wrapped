@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
-	"encoding/json/v2"
 	"errors"
 	"io"
 	"log/slog"
@@ -42,7 +41,7 @@ func Register(mux *http.ServeMux, pool *sql.DB, token []byte, now func() time.Ti
 			return
 		}
 		var upload reportUpload
-		if err != nil || json.Unmarshal(data, &upload, json.RejectUnknownMembers(true)) != nil {
+		if err != nil || upload.decode(data) != nil {
 			http.Error(w, "expected one valid report JSON object", http.StatusBadRequest)
 			return
 		}
