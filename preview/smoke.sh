@@ -251,6 +251,17 @@ check_redaction() {
             exit 1
         fi
     done
+    for user in listener-a listener-b listener-no-report; do
+        basic=$(printf '%s:%s' "$user" "$(cat "$dir/$user.password")" | openssl base64 -A)
+        if grep -Fq "$basic" "$dir/security.log"; then
+            printf 'Fixture Basic credentials appeared in container logs.\n' >&2
+            exit 1
+        fi
+    done
+    if grep -Eq 'wrapped-invalid-password-canary|[?&]t=[[:xdigit:]]{32}(&|[[:space:]"])|[?&]s=[A-Z2-7]{26}(&|[[:space:]"])' "$dir/security.log"; then
+        printf 'Fixture sign-in form credentials appeared in container logs.\n' >&2
+        exit 1
+    fi
 }
 
 check_synology() {
@@ -334,10 +345,26 @@ check_synology() {
     printf 'Packaged loopback ingest, peer isolation, HTTPS ownership, restart persistence and fresh uploads on port 8080 passed.\n'
 }
 
+check_credential_tls() {
+    # The proxy serves the same trusted certificate on this alias, which is absent from its SANs.
+    WRAPPED_NAVIDROME_URL=https://proxy:18445 compose up -d --force-recreate --no-deps wrapped
+    https -f --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$base/"
+    printf '%s' "$(cat "$dir/listener-a.password")" |
+        expect 503 / -H "Origin: $base" --data-urlencode 'username=listener-a' --data-urlencode 'password@-'
+    compose up -d --force-recreate --no-deps wrapped
+    https -f --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$base/"
+    printf 'Wrapped rejected a trusted upstream certificate for the wrong hostname.\n'
+}
+
 check_sign_in() {
     https -f "$base/" -H 'Remote-User: listener-a' > "$dir/sign-in.html"
     grep -q 'autocomplete="current-password"' "$dir/sign-in.html"
-    expect 401 / -H "Origin: $base" --data 'username=listener-a&password=incorrect'
+    expect 401 / -H "Origin: $base" -H 'Remote-User: listener-a' \
+        -D "$dir/rejected-sign-in.headers" --data 'username=listener-a&password=wrapped-invalid-password-canary'
+    if grep -qi '^Set-Cookie:' "$dir/rejected-sign-in.headers"; then
+        printf 'Rejected sign-in issued a cookie.\n' >&2
+        exit 1
+    fi
     expect 403 / -H 'Origin: https://elsewhere.test' --data 'username=listener-a&password=incorrect'
     bookmark="/wrapped/$(listener_id listener-a)/2024"
     https -fL "$base$bookmark" > "$dir/bookmark.html"
@@ -384,11 +411,15 @@ check_ingest_limits() {
     { dd if=/dev/zero bs=1048576 count=8 2>/dev/null; printf x; } |
         expect 413 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data-binary @-
 
+    printf 'Ingest returned 401 without a bearer, 400 at 8 MiB, and 413 above 8 MiB.\n'
+}
+
+check_backend_isolation() {
     status=0
-    compose exec -T navidrome curl -s --connect-timeout 2 -o /dev/null \
+    compose exec -T navidrome curl -s --max-time 5 -o /dev/null \
         "http://${PREVIEW_PROXY_IP:-172.30.66.4}:8080/" || status=$?
     test "$status" = 7
-    printf 'Ingest returned 401 without a bearer, 400 at 8 MiB, and 413 above 8 MiB. Direct backend connection refused.\n'
+    printf '%s mode refused a direct backend connection from a peer.\n' "$mode"
 }
 
 check_proxy_auth() {
@@ -398,6 +429,13 @@ check_proxy_auth() {
     host=wrapped-proxy-preview.test
     base="https://$host:$port"
     as_user listener-a https -fL --retry 5 --retry-all-errors --max-time 5 -o /dev/null "$base/"
+    (
+        # The password-mode edge strips identity even with a proxy-mode backend.
+        host=wrapped-preview.test
+        base="https://$host:$port"
+        expect 401 / -H 'Remote-User: listener-a'
+    )
+    check_backend_isolation
     expect 401 / -H 'Remote-User: listener-a'
     expect 400 /api/v1/reports -H "@$dir/ingest-header" -H 'Content-Type: application/json' --data '{}'
     check_reports
@@ -500,6 +538,8 @@ if [ "${PREVIEW_SYNOLOGY:-}" = 1 ]; then
 fi
 
 mode=navidrome
+check_credential_tls
+check_backend_isolation
 check_sign_in
 check_reports
 check_sign_out_and_outage

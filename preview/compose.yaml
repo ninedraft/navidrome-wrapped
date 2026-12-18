@@ -8,6 +8,7 @@ services:
       ND_PLUGINS_ENABLED: "true"
       ND_PLUGINS_FOLDER: /plugins
       ND_ENABLESCROBBLEHISTORY: "true"
+      ND_EXTAUTH_TRUSTEDSOURCES: "${PREVIEW_PROXY_IP:-172.30.66.4}/32"
       ND_LOGLEVEL: debug
       SSL_CERT_FILE: /preview-ca.crt
       TZ: UTC
@@ -45,7 +46,7 @@ services:
       WRAPPED_DB_PATH: /state/wrapped.sqlite
       WRAPPED_INGEST_TOKEN_FILE: /run/secrets/ingest-token
       WRAPPED_AUTH_MODE: ${WRAPPED_AUTH_MODE:-navidrome}
-      WRAPPED_NAVIDROME_URL: https://wrapped-preview.test:18445
+      WRAPPED_NAVIDROME_URL: ${WRAPPED_NAVIDROME_URL:-https://wrapped-preview.test:18445}
       SSL_CERT_FILE: /preview-ca.crt
     secrets:
       - ingest-token

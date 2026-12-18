@@ -56,9 +56,78 @@ Wrapped and the smoke script stopped.
 The smoke script restores Navidrome mode at the end. In that mode, Wrapped
 verifies credentials through an internal HTTPS listener using the preview CA.
 The preview uses Basic authentication in proxy mode for the synthetic listeners.
-Wrapped shares the proxy's network namespace and binds to loopback. See the
+Wrapped shares the proxy's network namespace and binds to loopback. Navidrome
+trusts the fixture proxy for externalized authentication. The credential
+listener forwards the form POST without identity headers, and the smoke test
+checks that a wrong password returns 401 without a session cookie. It also
+checks that a certificate signed by the preview CA fails verification when
+its hostname does not match. See the
 [deployment contract](../spec.md#deployment) and the
 [original smoke record](../PREVIEW_SMOKE_TEST.md).
+
+## Production reverse proxy
+
+Use one authentication mode per deployment. Run Wrapped and Nginx in the
+same network namespace with `WRAPPED_ADDR=127.0.0.1:8080`. Keep that port
+unpublished and restrict who can share the namespace or connect locally.
+Serve the report site over HTTPS. On the public HTTPS virtual host, keep
+the ingest path private and put only one of the following catch-all
+locations alongside this block.
+
+```nginx
+location = /api/v1/reports {
+    return 404;
+}
+```
+
+In `WRAPPED_AUTH_MODE=navidrome`, remove client identity and authorization
+headers before forwarding to Wrapped.
+
+```nginx
+location / {
+    proxy_set_header Host $http_host;
+    proxy_set_header Remote-User "";
+    proxy_set_header Authorization "";
+    proxy_pass http://127.0.0.1:8080;
+}
+```
+
+In `WRAPPED_AUTH_MODE=proxy`, authenticate first and replace the inbound
+identity with the exact Navidrome username. This example uses a protected
+htpasswd file with matching usernames.
+
+```nginx
+location / {
+    auth_basic "Navidrome Wrapped";
+    auth_basic_user_file /etc/nginx/wrapped.htpasswd;
+    proxy_set_header Host $http_host;
+    proxy_set_header Remote-User $remote_user;
+    proxy_set_header Authorization "";
+    proxy_pass http://127.0.0.1:8080;
+}
+```
+
+Expose `/api/v1/reports` separately on an internal HTTPS listener reachable
+by the Navidrome plugin. Forward the plugin's `Authorization` header and
+clear `Remote-User` there. See the [Nginx header directives](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header).
+
+For password sign-in, point `WRAPPED_NAVIDROME_URL` at a verified HTTPS
+endpoint that lets Navidrome check Subsonic credentials. If that endpoint
+is a proxy, omit all identity headers, including any custom
+`ExtAuth.UserHeader`, and skip SSO middleware that injects identity for this
+route. The preview credential listener forwards only the form content type
+and body. Use verified TLS on credential-bearing connections between hosts
+and install the issuing CA where required. Navidrome can accept trusted
+proxy identity in place of Subsonic credentials. [Navidrome v0.65.0 Subsonic authentication](https://github.com/navidrome/navidrome/blob/v0.65.0/server/subsonic/middlewares.go) · [Externalized authentication](https://www.navidrome.org/docs/usage/externalized-authentication/)
+
+Use access logs that record method, normalized path, and status. Exclude
+query strings, headers and bodies from logs and traces, and leave proxy
+debug logging off. Check the deployed routes with a test account. A known
+wrong Navidrome password must return 401 without a session cookie, and the
+correct password must sign in. In proxy mode, a client-supplied identity
+without proxy credentials must return 401. An authenticated request must
+retain its own identity when it supplies another listener's header. A remote
+peer must be unable to connect to the Wrapped backend port.
 
 ## Compatibility matrix
 
