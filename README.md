@@ -28,7 +28,17 @@ SPK builds also need jq.
 
 ### Production container image
 
-From the repository root, build and load the image for your Docker host. Use
+For a published release, find the multi-platform digest in the release workflow's
+`publish-image` job summary or use `docker buildx imagetools inspect` on the version tag.
+Use the top-level digest, which lets Docker select the image for its host architecture.
+
+```sh
+docker buildx imagetools inspect ghcr.io/ninedraft/navidrome-wrapped:v0.1.0
+WRAPPED_IMAGE="ghcr.io/ninedraft/navidrome-wrapped@${WRAPPED_DIGEST:?set WRAPPED_DIGEST to the sha256 digest}"
+docker pull "$WRAPPED_IMAGE"
+```
+
+For a local build, build and load the image from the repository root. Use
 `linux/amd64` or `linux/arm64` for `--platform`.
 
 ```sh
@@ -60,7 +70,7 @@ docker run -d --name navidrome-wrapped \
   --mount type=volume,source=wrapped-state,target=/state \
   --mount "type=bind,source=${TOKEN_FILE:?set TOKEN_FILE},target=/run/secrets/ingest-token,readonly" \
   --env WRAPPED_NAVIDROME_URL=https://navidrome.example.com \
-  navidrome-wrapped:local
+  "${WRAPPED_IMAGE:-navidrome-wrapped:local}"
 ```
 
 Point the trusted HTTPS reverse proxy at `127.0.0.1:8080` and follow the
@@ -73,6 +83,12 @@ to its path inside the container.
 For the first public preview, record deployment verification and maintainer risk acceptance in the [release security checklist](RELEASE_SECURITY_CHECKLIST.md).
 
 GitHub Actions builds the artifacts, uploads the Go coverage profile as `go-coverage`, and runs race tests and lint on pull requests and branch or tag pushes. Pushing a version tag such as `v0.1.0` publishes service archives for Linux and macOS on amd64 and arm64, the installable `.ndp` plugin, both DSM SPKs, and SHA-256 checksums after CI passes.
+
+After GoReleaser succeeds, the workflow publishes one GHCR image tag matching the
+Git tag for Linux amd64 and arm64. The publishing job refuses to overwrite an
+existing tag. On the first public release, set the package visibility to Public
+in GitHub and verify an anonymous pull by digest.
+[GitHub Container registry documentation](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
 Rehearse a release locally with Go, Make, and mise installed.
 
