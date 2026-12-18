@@ -51,7 +51,6 @@
       border-radius: .85rem;
     }
     .deck[data-ready] { scrollbar-width: none }
-    .deck:focus-visible { outline-offset: 3px }
     .slide {
       min-width: 0; min-height: clamp(29rem, calc(100svh - 12.5rem), 43rem);
       padding: clamp(1rem, 2.7svh, 1.6rem); scroll-snap-align: start;
@@ -120,7 +119,7 @@
     .rank-copy small { color: var(--muted); font-size: .8rem; font-weight: 450 }
     .rank-line > strong { min-width: 3ch; text-align: end; font-size: .85rem; line-height: 1.22 }
     .rank-duration { display: block; color: var(--muted); font-size: .72rem; font-weight: 450; line-height: 1.2 }
-    .rank-stats { text-align: end; flex-shrink: 0 }
+    .rank-stats { flex-shrink: 0 }
     .rank-bar { display: block; height: .22rem; margin-block-start: .22rem; border-radius: 1rem; background: #3c4656; overflow: hidden }
     .rank-bar::before { content: ""; display: block; width: var(--fill); height: 100%; background: var(--blue) }
     :is(#artists .rank-list, #genres .rank-list, .album-list):has(> li:nth-child(5)) {
