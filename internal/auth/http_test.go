@@ -81,7 +81,11 @@ func TestNavidromeLogin(t *testing.T) {
 	identity, mux := navMode(t, upstream.URL+"/music")
 	identity.SetTransportForTest(upstream.Client().Transport)
 	mux.HandleFunc("GET /{$}", auth.SignIn)
-	checkEntryPolicy(t, serve(mux, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)))
+	entry := serve(mux, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+	checkEntryPolicy(t, entry)
+	if strings.Contains(entry.Body.String(), `autofocus`) {
+		t.Error("initial sign-in page should follow the default focus order")
+	}
 	for _, tc := range []struct {
 		username string
 		code     int
@@ -109,6 +113,10 @@ func TestNavidromeLogin(t *testing.T) {
 			cookies := res.Result().Cookies()
 			if tc.code != http.StatusSeeOther {
 				checkEntryPolicy(t, res)
+				if body := res.Body.String(); !strings.Contains(body, `<p id="sign-in-error">`) ||
+					!strings.Contains(body, `name="username" autocomplete="username" required autofocus aria-describedby="sign-in-error"`) {
+					t.Error("failed sign-in should focus the username field and associate it with the error")
+				}
 				if len(cookies) != 0 || strings.Contains(res.Body.String(), "upstream response body") {
 					t.Fatal("failed sign-in leaked upstream response or issued a cookie")
 				}

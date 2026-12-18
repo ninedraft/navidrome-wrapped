@@ -308,7 +308,7 @@ func TestPrivateReports(t *testing.T) {
 			"November · Busiest month",
 			"75.0% of recorded plays",
 			`href="` + exportBase + `report.json"`,
-			`href="` + exportBase + `report.zip" aria-label="Download CSV archive">CSV ZIP</a>`,
+			`href="` + exportBase + `report.zip" aria-label="Download CSV ZIP">CSV ZIP</a>`,
 		} {
 			if !strings.Contains(html, text) {
 				t.Errorf("overview missing %q", text)

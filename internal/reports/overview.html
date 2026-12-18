@@ -20,7 +20,7 @@
     h1, h2, h3, p, dl, dd, figure { margin: 0; overflow-wrap: anywhere }
     h1, h2, h3 { line-height: 1.08; letter-spacing: -.035em }
     button { font: inherit; color: inherit; cursor: pointer }
-    button:disabled, button[aria-disabled="true"] { opacity: .43; cursor: default }
+    button[aria-disabled="true"] { color: #9aa8bb; cursor: default }
     a { color: inherit }
     :focus-visible { outline: 2px solid #a9d0ff; outline-offset: 3px }
     [hidden] { display: none !important }
@@ -45,7 +45,7 @@
     .sections { display: flex; flex-wrap: wrap; gap: .2rem; margin-block-end: 1rem }
     .sections a { padding: .5rem .6rem; border-radius: .35rem; text-decoration: none; color: var(--muted); font-size: .875rem; font-weight: 680 }
     .sections a:hover { background: #303642; color: var(--text) }
-    .sections a[aria-current] { background: #253854; color: #b7d8ff }
+    .sections a[aria-current] { background: #253854; color: #b7d8ff; text-decoration: underline; text-underline-offset: .23em }
     .deck {
       position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 100%; gap: 1rem;
       overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x mandatory;
@@ -66,7 +66,7 @@
     .recap { background: #1c222c; border-block-start: 4px solid #347af0 }
     .recap .brand { gap: .4rem; font-size: .85rem }
     .recap .brand .mark { width: 1rem }
-    .recap h1 { font-size: clamp(1.75rem, 4svh, 2.4rem); margin-block: .4rem .65rem }
+    .recap h2 { font-size: clamp(1.75rem, 4svh, 2.4rem); margin-block: .4rem .65rem }
     .metrics { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem 1.5rem }
     .metrics div { display: flex; flex-direction: column-reverse }
     .metrics dt { color: var(--muted); font-size: .9rem; font-weight: 620 }
@@ -146,9 +146,9 @@
       .cover-pile .art { display: none }
     }
     .action {
-      background: #282f3a; border: 1px solid #495569; border-radius: .35rem; min-height: 2.35rem; padding: .3rem .7rem;
+      background: #282f3a; border: 1px solid #71829a; border-radius: .35rem; min-height: 2.35rem; padding: .3rem .7rem;
     }
-    .action:hover:not(:disabled, [aria-disabled="true"]) { background: #324c70; color: var(--text) }
+    .action:hover:not([aria-disabled="true"]) { background: #324c70; color: var(--text) }
     .album-list { list-style: none; margin: 0; padding: 0 }
     .album-list li {
       display: grid; grid-template-columns: 2.2ch auto minmax(0, 1fr) auto; align-items: center;
@@ -175,13 +175,14 @@
     .month strong { color: var(--text); overflow-wrap: anywhere; user-select: text }
     .bar { flex: 0 0 var(--fill); margin-inline: .15rem; border-radius: .2rem .2rem 0 0; background: #627fa5 }
     .month[data-peak] .bar, .month[aria-pressed="true"] .bar { background: var(--blue) }
+    .month[aria-pressed="true"] { border-color: var(--blue) }
     .month-detail { padding-block-start: .55rem; min-height: 1.9rem; color: var(--text); font-size: .88rem }
 
     .deck-footer { display: flex; justify-content: flex-end; padding-block-start: .8rem }
-    .actions { display: flex; gap: .45rem }
+    .actions { display: flex; flex-wrap: wrap; gap: .45rem }
     .action { font-size: .87rem; font-weight: 650 }
     [data-copy-png] { min-width: 5.5rem }
-    .position, .copy-status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
 
     @media (max-height: 48rem) {
       main { padding-block: .9rem .35rem }
@@ -225,11 +226,12 @@
       </div>
       <nav class="downloads" aria-label="Report downloads">
         <a href="{{$base}}report.json" aria-label="Download JSON">JSON</a>
-        <a href="{{$base}}report.zip" aria-label="Download CSV archive">CSV ZIP</a>
+        <a href="{{$base}}report.zip" aria-label="Download CSV ZIP">CSV ZIP</a>
       </nav>
     </div>
   </header>
   <main>
+    <h1 class="visually-hidden">Navidrome Wrapped {{.Year}}</h1>
     {{$period := .Period}}
     <aside class="snapshot-details" aria-label="Snapshot details">
       <p>Generated {{template "snapshot-time" $period.Generated}} · Timezone {{.Report.Timezone}}</p>
@@ -249,12 +251,13 @@
       <a href="#genres">Genres</a>
       <a href="#activity">Activity</a>
     </nav>
-    <div class="deck" tabindex="0" role="region" aria-label="Wrapped cards">
+    <p id="deck-keys" class="visually-hidden">Use the Left and Right Arrow keys to move between cards.</p>
+    <div class="deck" tabindex="0" role="region" aria-label="Wrapped cards" aria-describedby="deck-keys">
       {{$singlePlay := eq .Report.TotalPlays 1}}
       <section id="recap" class="slide recap" aria-labelledby="recap-title"{{if $singlePlay}} data-sparse{{end}}>
         <header>
           <p class="brand"><span class="mark" aria-hidden="true"></span>Navidrome</p>
-          <h1 id="recap-title">{{.Year}} Wrapped</h1>
+          <h2 id="recap-title">{{.Year}} Wrapped</h2>
           <dl class="metrics">
             <div><dt>{{if $singlePlay}}Recorded play{{else}}Total recorded plays{{end}}</dt><dd class="total">{{number .Report.TotalPlays}}</dd></div>
             <div><dt>{{if eq .Report.UniqueTracks 1}}Unique track{{else}}Unique tracks{{end}}</dt><dd>{{number .Report.UniqueTracks}}</dd></div>
@@ -413,13 +416,13 @@
     </div>
 
     <footer class="deck-footer" hidden>
-      <p class="position" aria-live="polite"></p>
+      <p class="position visually-hidden" role="status"></p>
       <div class="actions">
-        <button class="action" type="button" data-copy-png aria-label="Copy card as PNG">Copy PNG</button>
+        <button class="action" type="button" data-copy-png aria-label="Copy PNG">Copy PNG</button>
         <button class="action" type="button" data-prev>← Previous</button>
         <button class="action" type="button" data-next>Next →</button>
       </div>
-      <p class="copy-status" role="status"></p>
+      <p id="copy-status" class="visually-hidden" role="status"></p>
     </footer>
   </main>
 
@@ -432,11 +435,12 @@
     const next = footer.querySelector("[data-next]");
     const position = footer.querySelector(".position");
     const copyButton = footer.querySelector("[data-copy-png]");
-    const copyStatus = footer.querySelector(".copy-status");
+    const copyStatus = footer.querySelector("#copy-status");
     let active = -1;
 
     function selectSlide(index, updateURL) {
       if (active === index) return;
+      if (slides[active]?.contains(document.activeElement)) deck.focus({preventScroll: true});
       active = index;
       for (const [i, slide] of slides.entries()) {
         slide.inert = i !== index;
@@ -445,15 +449,14 @@
       }
       if (updateURL) history.replaceState(null, "", links[index].hash);
       position.textContent = links[index].textContent + " · " + (index + 1) + " of " + slides.length;
-      previous.disabled = index === 0;
-      next.disabled = index === slides.length - 1;
+      previous.setAttribute("aria-disabled", index === 0);
+      next.setAttribute("aria-disabled", index === slides.length - 1);
     }
 
     function goTo(index, updateURL = true) {
       if (index < 0 || index >= slides.length) return;
-      if (slides[active]?.contains(document.activeElement)) deck.focus({preventScroll: true});
-      deck.scrollLeft = slides[index].offsetLeft;
       selectSlide(index, updateURL);
+      deck.scrollLeft = slides[index].offsetLeft;
     }
 
     function openHash() {
@@ -465,16 +468,11 @@
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         goTo(i);
+        if (event.detail === 0) deck.focus();
       });
     }
-    previous.addEventListener("click", () => {
-      goTo(active - 1);
-      if (previous.disabled) next.focus({preventScroll: true});
-    });
-    next.addEventListener("click", () => {
-      goTo(active + 1);
-      if (next.disabled) previous.focus({preventScroll: true});
-    });
+    previous.addEventListener("click", () => goTo(active - 1));
+    next.addEventListener("click", () => goTo(active + 1));
     deck.addEventListener("keydown", event => {
       if (event.target !== deck || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
       event.preventDefault();
@@ -537,8 +535,9 @@
     }
 
     if (!navigator.clipboard?.write || !window.ClipboardItem) {
-      copyButton.disabled = true;
-      copyButton.title = "Copy PNG requires clipboard access over HTTPS or localhost.";
+      copyButton.setAttribute("aria-disabled", "true");
+      copyButton.setAttribute("aria-describedby", copyStatus.id);
+      copyStatus.textContent = copyButton.title = "Copy PNG requires a browser with clipboard support over HTTPS or localhost.";
     }
     copyButton.addEventListener("click", async () => {
       if (copyButton.hasAttribute("aria-disabled")) return;
@@ -579,10 +578,13 @@
     footer.hidden = false;
     deck.dataset.ready = "";
     openHash();
+    const visibleRatio = .6;
     const observer = new IntersectionObserver(entries => {
-      const visible = entries.find(entry => entry.intersectionRatio >= .6);
+      // A queued observation can predate a keyboard jump to another card.
+      const visible = entries.find(entry => entry.intersectionRatio >= visibleRatio &&
+        Math.abs(entry.target.offsetLeft - deck.scrollLeft) <= deck.clientWidth * (1 - visibleRatio));
       if (visible) selectSlide(slides.indexOf(visible.target), true);
-    }, {root: deck, threshold: .6});
+    }, {root: deck, threshold: visibleRatio});
     for (const slide of slides) observer.observe(slide);
   </script>
 </body>

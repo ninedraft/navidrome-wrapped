@@ -224,6 +224,8 @@ The gallery shows the snapshot's generation time and reporting window in the sto
 
 Track and album cards show play counts alongside estimated duration and known-play coverage. The activity card shows the same for the selected month while retaining play-count-based bars and peak selection. Label partial estimates as covering only the known plays; show unknown when a nonempty bucket has no known duration or its pair is absent. A zero-play month with a present zero pair is known zero. Never present these estimates as measured listening time.
 
+Keyboard activation of a section link moves focus to the gallery. Use the Left and Right Arrow keys while the gallery has focus. Previous and Next retain focus when they reach either end of the gallery.
+
 Copy PNG copies the active card to the clipboard in browsers that support PNG clipboard writes over HTTPS or localhost. The image includes the card's artwork and selected month, when applicable. The browser renders the image locally.
 
 ## Storage

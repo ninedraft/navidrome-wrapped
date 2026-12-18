@@ -105,8 +105,8 @@ func (s source) servePage(w http.ResponseWriter, r *http.Request, key db.GetRepo
 	w.Header().Set("Referrer-Policy", "same-origin")
 	// The inline hashes cover overview.html. Chart fills use style attributes, and PNG export fetches covers and decodes data images.
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; "+
-		"script-src 'sha256-ZIurggLD2aLRifBMYawQFLQMJ3ViKSo4jWO/fw5Vyeg='; "+
-		"style-src 'sha256-jEDEEloQG3NU4RtWM9y6nHzXLYG+bNMARaJ0GTyQG3s='; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'")
+		"script-src 'sha256-F1aBY+n0aXbZ1/sQsfJ98FW31HmHV7yf18pHh6869A0='; "+
+		"style-src 'sha256-wl8fPhfoOWN8tb7IX3JzYbb0w8D1sQS3zZcFfZHE1YE='; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'")
 	s.serve("text/html; charset=utf-8", "", func(w io.Writer, data snapshot) error {
 		years, err := s.queries.ListReportYears(r.Context(), key.NavidromeUsername)
 		if err != nil {

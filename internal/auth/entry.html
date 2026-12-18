@@ -23,10 +23,10 @@
   <main>
     <h1>Navidrome Wrapped</h1>
     {{if .SignIn}}
-    {{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
+    {{if .Message}}<p id="sign-in-error">{{.Message}}</p>{{end}}
     <form method="post" action="/">
       <input type="hidden" name="next" value="{{.Next}}">
-      <label>Navidrome username <input name="username" autocomplete="username" required></label>
+      <label>Navidrome username <input name="username" autocomplete="username" required{{if .Message}} autofocus aria-describedby="sign-in-error"{{end}}></label>
       <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
       <button type="submit">Sign in</button>
     </form>
