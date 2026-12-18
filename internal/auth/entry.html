@@ -31,7 +31,9 @@
       <button type="submit">Sign in</button>
     </form>
     {{else}}
-    <p>{{.Message}}</p>
+    <h2>No report available yet</h2>
+    <p>Wrapped has no saved report for your account.</p>
+    <p>Ask your Navidrome admin to check that your account is assigned to the Wrapped plugin. If it is assigned, a refresh may still be pending or may have failed.</p>
     {{if .SignOut}}<form method="post" action="/logout"><button type="submit">Sign out</button></form>{{end}}
     {{end}}
   </main>

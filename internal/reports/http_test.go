@@ -243,9 +243,22 @@ func TestPrivateReports(t *testing.T) {
 			t.Errorf("previous report redirect = %q", got)
 		}
 		get(t, "/?year=2024", http.StatusNotFound, "pat")
-		res := get(t, "/", http.StatusOK, "no-report")
-		if got := res.Body.String(); !strings.Contains(got, "No report available yet") || strings.Contains(got, "Sign out") {
-			t.Error("proxy mode should show the empty state")
+		res := get(t, "/", http.StatusOK, "unassigned")
+		for _, want := range []string{
+			"No report available yet",
+			"Wrapped has no saved report for your account.",
+			"check that your account is assigned to the Wrapped plugin",
+			"If it is assigned, a refresh may still be pending or may have failed.",
+		} {
+			if !strings.Contains(res.Body.String(), want) {
+				t.Errorf("no-report page missing %q", want)
+			}
+		}
+		if strings.Contains(res.Body.String(), "Sign out") {
+			t.Error("proxy mode should leave sign-out to the proxy")
+		}
+		if got := get(t, "/", http.StatusFound, "pat").Header().Get("Location"); got != "/wrapped/"+emptyID+"/2026" {
+			t.Errorf("zero-play report redirect = %q", got)
 		}
 		if !strings.Contains(res.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") || res.Header().Get("Referrer-Policy") != "same-origin" {
 			t.Errorf("no-report security headers: %v", res.Header())
@@ -284,7 +297,9 @@ func TestPrivateReports(t *testing.T) {
 			`<dt>Total recorded plays</dt><dd class="total">4</dd>`,
 			`<dt>Unresolved plays</dt><dd>1</dd>`,
 			`up to (excluding) <time datetime="2026-12-01T00:00:00Z">Dec 1, 2026 00:00:00 UTC</time>`,
-			"Counts reflect the scrobbles available in Navidrome at collection time.",
+			"Reports use the listening history available in Navidrome at collection time. History may be incomplete.",
+			"The annual cutoff is December 1 in the report timezone.",
+			"Unresolved plays are scrobbles that could not be matched to tracks. They count toward totals and monthly activity. Rankings use matched tracks.",
 			`id="artists-title">Top artists</h2>`,
 			`id="genres-title">Top genres</h2>`,
 			`<h3>Rock &amp; Roll</h3>`,
@@ -302,6 +317,9 @@ func TestPrivateReports(t *testing.T) {
 		if strings.Count(html, `data-month="`) != 11 || strings.Contains(html, `data-month="December"`) {
 			t.Error("overview activity should show January through November")
 		}
+		if strings.Contains(html, "This saved report has zero recorded plays.") {
+			t.Error("populated report should not show the zero-play message")
+		}
 		_, tracks, found := strings.Cut(html, `id="tracks"`)
 		tracks, _, _ = strings.Cut(tracks, "</section>")
 		if !found || strings.Count(tracks, "North,") != 1 {
@@ -311,8 +329,18 @@ func TestPrivateReports(t *testing.T) {
 		if !strings.Contains(emptyPage, "No genre data for this report.") {
 			t.Error("overview should show the genres empty state for older snapshots")
 		}
-		if !strings.Contains(emptyPage, `<dd class="total">0</dd>`) || !strings.Contains(emptyPage, "No track rankings for this report.") || !strings.Contains(emptyPage, "No plays in this report.") {
-			t.Error("overview should render zero plays and an empty ranking")
+		for _, want := range []string{
+			`<dd class="total">0</dd>`,
+			"This saved report has zero recorded plays.",
+			"No track rankings for this report.",
+			"No monthly activity in this reporting period.",
+		} {
+			if !strings.Contains(emptyPage, want) {
+				t.Errorf("zero-play report missing %q", want)
+			}
+		}
+		if strings.Contains(emptyPage, "Unresolved plays are scrobbles") || strings.Contains(emptyPage, "No report available yet") {
+			t.Error("zero-play report should omit the unresolved and no-report messages")
 		}
 	})
 	t.Run("overview reporting period", func(t *testing.T) {

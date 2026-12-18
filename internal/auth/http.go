@@ -125,7 +125,7 @@ func SignIn(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Auth) NoReport(w http.ResponseWriter) {
-	renderEntry(w, http.StatusOK, "No report available yet", "", false, a.UsesSessions())
+	renderEntry(w, http.StatusOK, "", "", false, a.UsesSessions())
 }
 
 func renderEntry(w http.ResponseWriter, status int, message, destination string, signIn, signOut bool) {

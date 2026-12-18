@@ -237,7 +237,9 @@
       <p>Reporting period from {{template "snapshot-time" $period.Start}} up to (excluding) {{template "snapshot-time" $period.End}}.</p>
       {{if not ($period.Start.Before $period.End)}}<p>The reporting period is empty.</p>{{end}}
       {{else}}<p>Reporting period unavailable.</p>{{end}}
-      <p>Counts reflect the scrobbles available in Navidrome at collection time.</p>
+      {{if not .Report.TotalPlays}}<p>This saved report has zero recorded plays.</p>{{end}}
+      <p>Reports use the listening history available in Navidrome at collection time. History may be incomplete. The annual cutoff is December 1 in the report timezone.</p>
+      {{if .Report.UnresolvedPlays}}<p>Unresolved plays are scrobbles that could not be matched to tracks. They count toward totals and monthly activity. Rankings use matched tracks.</p>{{end}}
     </aside>
     <nav class="sections" aria-label="Report sections">
       <a href="#recap" aria-current="location">Recap</a>
@@ -396,7 +398,7 @@
           {{end}}
           <p class="subtle">{{$peak.Duration}}</p>
         </div>
-        {{else}}<p class="empty">No plays in this report.</p>{{end}}
+        {{else}}<p class="empty">No monthly activity in this reporting period.</p>{{end}}
         <div class="chart">
           <div class="months" role="group" aria-label="Recorded plays by month">
             {{range $activity.Months}}
