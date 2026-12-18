@@ -138,6 +138,9 @@ func renderEntry(w http.ResponseWriter, status int, message, destination string,
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Referrer-Policy", "same-origin")
+	// The style hash covers the embedded stylesheet in entry.html.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'sha256-yTGIxEYxPUzxlgqFwIHCkdhSgnaRAPFNtnPTgA/lpXI='")
 	w.WriteHeader(status)
 	_, _ = body.WriteTo(w)
 }

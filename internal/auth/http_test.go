@@ -3,6 +3,8 @@ package auth_test
 import (
 	"context"
 	"crypto/md5"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -78,6 +80,8 @@ func TestNavidromeLogin(t *testing.T) {
 	})
 	identity, mux := navMode(t, upstream.URL+"/music")
 	identity.SetTransportForTest(upstream.Client().Transport)
+	mux.HandleFunc("GET /{$}", auth.SignIn)
+	checkEntryPolicy(t, serve(mux, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)))
 	for _, tc := range []struct {
 		username string
 		code     int
@@ -104,6 +108,7 @@ func TestNavidromeLogin(t *testing.T) {
 			}
 			cookies := res.Result().Cookies()
 			if tc.code != http.StatusSeeOther {
+				checkEntryPolicy(t, res)
 				if len(cookies) != 0 || strings.Contains(res.Body.String(), "upstream response body") {
 					t.Fatal("failed sign-in leaked upstream response or issued a cookie")
 				}
@@ -131,6 +136,21 @@ func TestNavidromeLogin(t *testing.T) {
 			t.Errorf("untrusted certificate gave status %d", res.Code)
 		}
 	})
+}
+
+func checkEntryPolicy(t *testing.T, res *httptest.ResponseRecorder) {
+	t.Helper()
+	_, after, opened := strings.Cut(res.Body.String(), "<style>")
+	style, _, closed := strings.Cut(after, "</style>")
+	hash := sha256.Sum256([]byte(style))
+	want := "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'sha256-" +
+		base64.StdEncoding.EncodeToString(hash[:]) + "'"
+	if got := res.Header().Get("Content-Security-Policy"); !opened || !closed || got != want {
+		t.Errorf("entry CSP = %q, want %q", got, want)
+	}
+	if got := res.Header().Get("Referrer-Policy"); got != "same-origin" {
+		t.Errorf("entry referrer policy = %q", got)
+	}
 }
 
 func TestFormsAndSignOut(t *testing.T) {

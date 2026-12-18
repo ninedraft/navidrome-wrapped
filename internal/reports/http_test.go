@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/csv"
 	"encoding/json/v2"
 	"fmt"
@@ -241,8 +242,12 @@ func TestPrivateReports(t *testing.T) {
 			t.Errorf("previous report redirect = %q", got)
 		}
 		get(t, "/?year=2024", http.StatusNotFound, "pat")
-		if got := get(t, "/", http.StatusOK, "no-report").Body.String(); !strings.Contains(got, "No report available yet") || strings.Contains(got, "Sign out") {
+		res := get(t, "/", http.StatusOK, "no-report")
+		if got := res.Body.String(); !strings.Contains(got, "No report available yet") || strings.Contains(got, "Sign out") {
 			t.Error("proxy mode should show the empty state")
+		}
+		if !strings.Contains(res.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") || res.Header().Get("Referrer-Policy") != "same-origin" {
+			t.Errorf("no-report security headers: %v", res.Header())
 		}
 	})
 	t.Run("overview", func(t *testing.T) {
@@ -253,6 +258,24 @@ func TestPrivateReports(t *testing.T) {
 			t.Fatalf("overview content type: %s", res.Header().Get("Content-Type"))
 		}
 		html := res.Body.String()
+		policy := res.Header().Get("Content-Security-Policy")
+		for _, directive := range []string{"default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'", "style-src-attr 'unsafe-inline'", "img-src 'self' data:", "connect-src 'self'"} {
+			if !slices.Contains(strings.Split(policy, "; "), directive) {
+				t.Errorf("overview CSP missing %q: %s", directive, policy)
+			}
+		}
+		for _, tag := range []string{"script", "style"} {
+			_, after, opened := strings.Cut(html, "<"+tag+">")
+			block, _, closed := strings.Cut(after, "</"+tag+">")
+			hash := sha256.Sum256([]byte(block))
+			want := tag + "-src 'sha256-" + base64.StdEncoding.EncodeToString(hash[:]) + "'"
+			if !opened || !closed || !slices.Contains(strings.Split(policy, "; "), want) {
+				t.Errorf("overview CSP missing %q: %s", want, policy)
+			}
+		}
+		if res.Header().Get("Referrer-Policy") != "same-origin" || res.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("overview security headers: %v", res.Header())
+		}
 		for _, text := range []string{
 			"Navidrome Wrapped 2026",
 			`<option value="2026" selected>2026</option>`,
