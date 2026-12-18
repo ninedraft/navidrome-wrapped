@@ -304,7 +304,7 @@ On Unix, create a dedicated local state directory owned by the service account w
 
 For an existing deployment, stop Wrapped and any other SQLite clients before changing ownership or permissions. Verify that the paths are the intended state directory and regular SQLite files, then use `chown` as needed, `chmod 700` on the directory, and `chmod 600` on each existing state file. Keep any [WAL file](https://www.sqlite.org/wal.html#the_wal_file) with its database so SQLite can recover committed writes on restart.
 
-Use the [backup and restore procedure](BACKUP_RESTORE.md) to take a consistent snapshot and verify restored reports before reopening access.
+Use the [backup, upgrade, and rollback procedures](BACKUP_RESTORE.md) to verify SQLite snapshots and saved reports before reopening access. Migrations run forward on startup. Rollback uses the pre-upgrade snapshot with its matching service and plugin artifacts.
 
 - Set `WRAPPED_AUTH_MODE=navidrome` or leave it unset for Wrapped sign-in. Set `WRAPPED_NAVIDROME_URL` to Navidrome's HTTPS base URL, including its base path if configured. The Wrapped host must trust the upstream TLS certificate. Ensure Navidrome verifies credentials on this endpoint when using externalized authentication. Keep request bodies, authentication headers, and cookies out of proxy logs.
 - Set `WRAPPED_AUTH_MODE=proxy` to use an authenticating proxy. Existing proxy deployments must set this on upgrade and can reuse their existing SQLite file. Configure the proxy to overwrite the identity header with the authenticated Navidrome username.

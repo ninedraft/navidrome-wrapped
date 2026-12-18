@@ -1,4 +1,4 @@
-# Back up and restore Wrapped reports
+# Back up, upgrade, and restore Wrapped
 
 The database at `WRAPPED_DB_PATH` contains listener identities, listening
 reports and cover art. Store backups on encrypted storage with access limited
@@ -121,3 +121,80 @@ from the restored snapshot. The restored service returned byte-identical JSON,
 CSV, ZIP member contents and cover responses for each owner. Both listeners
 received HTTP 404 for the other's report, exports and cover. Both database
 copies passed the structural integrity and foreign-key checks.
+
+## Upgrade Wrapped
+
+1. Pick the service binary or image and the plugin package from the same
+   release. Record the current versions or image digest, retain the exact
+   installed `.ndp`, and save the current configuration and token in
+   protected storage. Record the plugin's listener assignments, library
+   grants, ingest URL, timezone, and backfill year so you can verify them
+   after replacement. For a private ingest endpoint, prepare the replacement
+   plugin with the same [host and IP grants](CONFIGURATION.md#private-ingest-endpoint-grants).
+2. Restrict report access to operators and test listeners for the maintenance
+   window. Disable Wrapped in Navidrome's **Plugins** UI and block the
+   private ingest route. Stop Wrapped and any other clients of its SQLite
+   database. Take and verify a [backup](#back-up) before starting the new
+   service. Save representative report URLs and exports for comparison.
+3. Install or pin the new service artifact. Replace the plugin in place
+   under the same filename in Navidrome's plugin directory, keeping the
+   package readable by Navidrome. Rescan in the **Plugins** UI or restart
+   Navidrome, then check that the plugin stays disabled and keeps the
+   recorded settings and grants. Use the same Navidrome data directory and
+   Wrapped token file.
+   [Navidrome plugin installation](https://www.navidrome.org/docs/usage/features/plugins/)
+4. Start the new service with the existing Wrapped database. Startup applies
+   pending SQLite migrations before opening the HTTP listener. Check the
+   service logs for migration or startup failures. Sign in again if using
+   Navidrome authentication, then check saved years and exports at the
+   original listener UUID URLs. Check a cover if the report has artwork
+   and confirm a second listener gets HTTP 404 for another owner's report.
+5. Reopen private ingest and enable the plugin. Check that the existing token
+   authenticates the on-load uploads with HTTP 204 and that the expected
+   listeners receive updated snapshots at their existing UUIDs. Check that
+   the nightly schedule registers, then reopen report traffic.
+
+For Docker Compose, recreate the Wrapped container with the new image and
+the same volume and secret. For a binary deployment, restart under the
+existing service account. For an SPK, follow the
+[Package Center upgrade steps](README.md#synology-dsm-7) and keep an
+independent backup before replacing the package.
+
+## Roll back an upgrade
+
+Wrapped has forward-only SQLite migrations. An earlier service may fail to
+open a migrated database or misinterpret its schema. Restore the verified
+pre-upgrade snapshot with its matching service and plugin artifacts. The
+restored state excludes report writes and listener changes made after the
+backup. Review changes to listener mappings and access before reopening.
+
+1. Restrict report traffic, disable refresh, block ingest, and stop Wrapped.
+   Preserve the migrated database and its sidecars for investigation.
+2. Restore the earlier binary, image or SPK and the exact installed plugin
+   package, including its endpoint grants. Keep the plugin disabled and
+   restore the matching configuration and token from their protected copies
+   if they changed. Confirm Navidrome retained the listener and library grants.
+3. [Restore the pre-upgrade snapshot into fresh state](#restore-to-a-fresh-directory)
+   and start the earlier service on that copy. Repeat the saved-report,
+   access, and refresh checks from the upgrade before reopening traffic.
+
+## Upgrade and rollback rehearsal
+
+The [Docker Compose preview](preview/README.md) ran Navidrome v0.65.0 with
+the Wrapped service and plugin built from `b9a3278` (schema 3). The
+preview fixture populated reports for two listeners in 2024 and 2025.
+After pausing refresh and taking a standalone SQLite backup, the rehearsal
+replaced the plugin in place, restarted Navidrome, and started Wrapped
+from `5385207` on the existing database. Startup applied migration 4.
+Rollback restored the historical service and plugin and opened the
+pre-upgrade snapshot at a fresh database path. That copy stayed on
+schema 3.
+
+Each phase passed SQLite structural integrity and foreign-key checks.
+Before resuming refresh, all four reports returned byte-identical JSON,
+CSV, and sampled cover responses at their original UUID URLs. A second
+listener received HTTP 404 for the first listener's report. Navidrome
+retained the listener and library grants and plugin settings. After
+enabling each replacement package, the unchanged token authenticated
+both listeners' fresh uploads, and Navidrome registered the nightly task.
+The rehearsal covered the Compose deployment.
