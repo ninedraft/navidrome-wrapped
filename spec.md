@@ -364,6 +364,8 @@ Register extensions on each database connection as needed. [Driver extension cat
 
 `make build-service` builds `dist/navidrome-wrapped` and puts the license at `dist/LICENSE` for distribution alongside the service binary. See the [README](README.md) for the build and sqlc commands.
 
+The production Dockerfile builds the service image for `linux/amd64` and `linux/arm64`. It runs as UID/GID `10001:10001`, listens on container port `8080`, and expects a private state volume at `/state` and a runtime-mounted token file at `/run/secrets/ingest-token` unless configured otherwise. See the [container instructions](README.md#production-container-image).
+
 `make build-synology-plugin` builds the loopback variant from the same manifest and Go sources with the `synology` tag. `make build-spk` packages it with a static Linux service binary for `x86_64` and for the arm64 platforms `armada37xx`, `rtd1296`, `rtd1619`, and `rtd1619b`. GoReleaser supplies the release version, with the Git commit count as the DSM build number. `SPK_VERSION` and `SPK_REVISION` can set those values for local builds.
 
 GitHub Actions runs build, coverage, race, lint, SPK inspection, and loopback preview checks. After CI passes on a pushed version tag (`v*`), GoReleaser publishes service archives for Linux and macOS on amd64 and arm64, `navidrome-wrapped.ndp`, both DSM SPKs, and a SHA-256 checksum file covering those artifacts. See the [release rehearsal in the README](README.md#ci-and-releases).

@@ -26,6 +26,48 @@ With Go 1.27.5 and Make installed, run these from the repository root.
 
 SPK builds also need jq.
 
+### Production container image
+
+From the repository root, build and load the image for your Docker host. Use
+`linux/amd64` or `linux/arm64` for `--platform`.
+
+```sh
+docker buildx build --platform linux/arm64 --load -t navidrome-wrapped:local .
+```
+
+To export both architectures together, set `BUILDX_BUILDER` to the name of a
+Buildx builder with the `docker-container` driver. See the
+[Docker multi-platform build guide](https://docs.docker.com/build/building/multi-platform/).
+
+```sh
+mkdir -p dist
+docker buildx build --builder "${BUILDX_BUILDER:?set BUILDX_BUILDER}" --platform linux/amd64,linux/arm64 \
+  --output type=oci,dest=dist/navidrome-wrapped.oci.tar .
+```
+
+Set `TOKEN_FILE` to the absolute path of your ingest token file. Make it readable
+by container UID/GID `10001:10001` and restrict access to that account. The named
+volume keeps SQLite data across container replacements. Docker initializes a new
+volume from the image's private `/state` directory. For an existing volume or
+bind mount, `/state` must be owned by `10001:10001` with mode `0700`. Follow the
+[state file requirements](spec.md#deployment) for any existing SQLite files.
+If you move state to a different mount, set both `WRAPPED_DB_PATH` and
+`SQLITE_TMPDIR` to use that mount.
+
+```sh
+docker run -d --name navidrome-wrapped \
+  --publish 127.0.0.1:8080:8080 \
+  --mount type=volume,source=wrapped-state,target=/state \
+  --mount "type=bind,source=${TOKEN_FILE:?set TOKEN_FILE},target=/run/secrets/ingest-token,readonly" \
+  --env WRAPPED_NAVIDROME_URL=https://navidrome.example.com \
+  navidrome-wrapped:local
+```
+
+Point the trusted HTTPS reverse proxy at `127.0.0.1:8080` and follow the
+[proxy settings](spec.md#deployment). The image includes public root CAs. If
+Navidrome uses a private CA, mount a readable PEM bundle and set `SSL_CERT_FILE`
+to its path inside the container.
+
 ## CI and releases
 
 For the first public preview, record deployment verification and maintainer risk acceptance in the [release security checklist](RELEASE_SECURITY_CHECKLIST.md).
