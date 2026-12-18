@@ -1,0 +1,37 @@
+[Unit]
+Description=Navidrome Wrapped
+After=network.target
+
+[Service]
+Type=exec
+User=navidrome-wrapped
+Group=navidrome-wrapped
+StateDirectory=navidrome-wrapped
+StateDirectoryMode=0700
+UMask=0077
+LoadCredential=ingest-token:/etc/navidrome-wrapped/ingest-token
+Environment=WRAPPED_INGEST_TOKEN_FILE=%d/ingest-token
+Environment=WRAPPED_DB_PATH=/var/lib/navidrome-wrapped/wrapped.db
+Environment=SQLITE_TMPDIR=/var/lib/navidrome-wrapped
+Environment=WRAPPED_ADDR=127.0.0.1:8080
+EnvironmentFile=/etc/navidrome-wrapped/service.env
+ExecStart=/usr/local/bin/navidrome-wrapped
+Restart=on-failure
+RestartSec=5s
+RestartPreventExitStatus=2
+TimeoutStopSec=30s
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -131,6 +131,54 @@ version control. [Proxy settings](spec.md#deployment) · [Compose secrets](https
 Run `docker compose down` to stop the stack while retaining saved reports.
 The `--volumes` option deletes the SQLite volume.
 
+### Linux systemd deployment
+
+Use the [example unit](deploy/systemd/navidrome-wrapped.service) on a Linux host
+with systemd 251 or newer. From the repository root, put the service binary for
+your Linux architecture at `dist/navidrome-wrapped`. Extract it from the
+release archive or run `make build-service` on Linux. The commands use
+`useradd` from shadow-utils and assume `/usr/sbin/nologin` is available.
+If this installation already has a dedicated `navidrome-wrapped` user and
+group, reuse them.
+
+```sh
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin navidrome-wrapped
+sudo install -o root -g root -m 0755 dist/navidrome-wrapped /usr/local/bin/navidrome-wrapped
+sudo install -o root -g root -m 0644 deploy/systemd/navidrome-wrapped.service /etc/systemd/system/
+sudo install -d -o root -g root -m 0700 /etc/navidrome-wrapped
+sudo sh -c 'umask 077; set -C; openssl rand -hex 32 > /etc/navidrome-wrapped/ingest-token'
+sudoedit /etc/navidrome-wrapped/service.env
+```
+
+In `service.env`, set the HTTPS base URL of your existing Navidrome server,
+including its base path if configured. The Wrapped host must trust its TLS
+certificate. For a private CA, add it to the Linux system trust store.
+
+```ini
+WRAPPED_NAVIDROME_URL=https://navidrome.example.com
+```
+
+Configure the HTTPS reverse proxy on the same host to forward to
+`127.0.0.1:8080` using the [proxy settings](spec.md#deployment). Then verify
+and start the unit.
+
+```sh
+sudo systemd-analyze verify /etc/systemd/system/navidrome-wrapped.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now navidrome-wrapped.service
+sudo journalctl -u navidrome-wrapped.service -b
+```
+
+Use the public HTTPS URL ending in `/api/v1/reports` as the plugin's
+**Ingest URL** and the root-owned token file's contents as **Ingest Token**.
+Follow the [plugin setup steps](#docker-compose-deployment) for listener and
+library assignments, then sign in through the proxy to check the first
+report. systemd supplies Wrapped with a private read-only copy of the token.
+It creates `/var/lib/navidrome-wrapped` with mode `0700` for the database
+and its SQLite sidecar files. `systemctl stop` retains that directory and
+`systemctl restart` reloads the token and configuration.
+[systemd execution settings](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)
+
 ## CI and releases
 
 For the first public preview, record deployment verification and maintainer risk acceptance in the [release security checklist](RELEASE_SECURITY_CHECKLIST.md).
@@ -178,9 +226,10 @@ Open `/` to sign in with Navidrome and view your latest report. Set `WRAPPED_NAV
 1. Disable Wrapped in Navidrome's Plugins UI to pause collection. Keep the
    plugin installed with the same listener and library assignments. Let any
    upload already in flight finish before replacing the credential.
-2. From a private shell with tracing disabled, run the following as the Wrapped
-   service account. Set `WRAPPED_INGEST_TOKEN_FILE` to the service's token path
-   on the host. For DSM, use
+2. From a private shell with tracing disabled, run the following as the owner
+   of the token file. Set `WRAPPED_INGEST_TOKEN_FILE` to its path on the host.
+   For the systemd example, run as root and use
+   `/etc/navidrome-wrapped/ingest-token`. For DSM, use
    `/var/packages/navidrome-wrapped/var/private/ingest-token`. For a file mounted
    into a container, use the host source path and preserve the ownership needed
    by the service to read the replacement file.
@@ -198,7 +247,8 @@ Open `/` to sign in with Navidrome and view your latest report. Set `WRAPPED_NAV
    )
    ```
 
-3. Restart Wrapped against the same SQLite state. On DSM, stop and start the
+3. Restart Wrapped against the same SQLite state. On systemd, run
+   `sudo systemctl restart navidrome-wrapped.service`. On DSM, stop and start the
    package in Package Center. With Docker Compose and a file-backed secret,
    recreate the Wrapped container so it mounts the replacement file. In the
    local preview, run
