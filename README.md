@@ -120,6 +120,9 @@ SPK builds also need jq.
 
 ## Deployment
 
+See [Back up and restore Wrapped reports](BACKUP_RESTORE.md) for a consistent
+SQLite snapshot and a restore into fresh private state.
+
 ### Production container image
 
 For a published release, find the multi-platform digest in the release workflow's
