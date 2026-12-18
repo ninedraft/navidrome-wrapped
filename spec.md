@@ -298,9 +298,7 @@ v0.64.x with the same collection and report behavior in the preview. The
 [compatibility matrix](NAVIDROME_COMPATIBILITY.md) records the exact versions,
 runtime checks, older loader failures and upstream security fixes.
 
-In Navidrome's plugin settings, set `ingest_url` to the full HTTPS upload URL and `ingest_token` to the shared bearer token. Set `report_timezone` to an IANA timezone name, with `UTC` as the default. Set `report_year` only for an on-load backfill. The default package permits public HTTPS endpoints. For a private deployment, set `permissions.http.requiredHosts` in `navidrome-plugin/manifest.json` before building. List the URL hostname and the private IP or CIDR it resolves to, for example `["wrapped.example.com", "192.168.1.10"]`. [Navidrome plugin HTTP permissions](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#http)
-
-Set `WRAPPED_ADDR` for the service listener (default `127.0.0.1:8080`) and `WRAPPED_DB_PATH` for the writable SQLite file. Set `WRAPPED_INGEST_TOKEN_FILE` to the path of a readable file containing the same token on a single line. The service trims surrounding whitespace, including a final LF or CRLF, and rejects an empty token or an embedded CR or LF before opening SQLite. Keep the listener reachable only by the trusted HTTPS proxy.
+See the [configuration reference](CONFIGURATION.md) for service environment variables, plugin settings, private endpoint grants, and startup examples. Keep the backend listeners reachable only by the trusted HTTPS proxy and any local Navidrome plugin using the DSM loopback endpoint.
 
 On Unix, create a dedicated local state directory owned by the service account with mode `0700` before starting Wrapped. Place it under trusted parent directories and keep extended permissions such as ACLs private. The service requires the database and any existing `-wal`, `-shm`, or `-journal` files to be regular files owned by that account with mode `0600` and no additional hard links. It rejects symlinks for these files and the state directory and sets umask `0077` before opening SQLite.
 

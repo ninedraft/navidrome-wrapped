@@ -1,6 +1,6 @@
 # Navidrome Wrapped
 
-Yearly listening reports for Navidrome. See the [project specification](spec.md) for the report format and deployment settings.
+Yearly listening reports for Navidrome. See the [configuration reference](CONFIGURATION.md) for service and plugin settings and the [project specification](spec.md) for the report format.
 
 ## Quick start for an existing Navidrome server
 
@@ -65,8 +65,7 @@ enabling the plugin. [Proxy settings](spec.md#deployment)
    If Navidrome runs in a container, copy it into the mounted plugin folder.
    The standard package can reach public addresses. If the Wrapped hostname
    resolves to a private address from Navidrome, build the plugin with the
-   [hostname and private IP or CIDR grant](spec.md#deployment) before copying it.
-   [Navidrome v0.65.0 plugin HTTP permissions](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#http)
+   [hostname and private IP or CIDR grant](CONFIGURATION.md#private-ingest-endpoint-grants) before copying it.
 3. As a Navidrome admin, open **Plugins**, click **Rescan**, and open the
    settings for **Navidrome Wrapped**. Set **HTTPS ingest URL** to
    `https://wrapped.example.com/api/v1/reports` and **Ingest token** to the
