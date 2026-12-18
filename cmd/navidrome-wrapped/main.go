@@ -34,7 +34,7 @@ var (
 	commit  string
 )
 
-func run() (int, error) {
+func run(checkConfig bool) (int, error) {
 	path := os.Getenv("WRAPPED_DB_PATH")
 	if path == "" {
 		return statusBadConfiguration, errors.New("WRAPPED_DB_PATH is required")
@@ -80,8 +80,22 @@ func run() (int, error) {
 		if !info.IsDir() || info.Mode().Perm()&0o027 != 0 {
 			return statusBadConfiguration, errors.New("report socket directory must deny group writes and all access to other users")
 		}
+	} else {
+		_, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return statusBadConfiguration, errors.New("WRAPPED_ADDR must use host:port form with brackets around IPv6 addresses")
+		}
+		if _, err := net.LookupPort("tcp", port); err != nil {
+			return statusBadConfiguration, errors.New("WRAPPED_ADDR must use a valid TCP port number or service name")
+		}
 	}
 
+	if checkConfig {
+		if err := storage.ValidatePrivateState(path); err != nil {
+			return statusBadConfiguration, fmt.Errorf("WRAPPED_DB_PATH: %w", err)
+		}
+		return 0, nil
+	}
 	if err := storage.PreparePrivateState(path); err != nil {
 		return statusBadConfiguration, fmt.Errorf("WRAPPED_DB_PATH: %w", err)
 	}
@@ -214,7 +228,8 @@ func main() {
 		fmt.Printf("navidrome-wrapped %s (commit %s)\n", version, cmp.Or(revision, "unknown"))
 		return
 	}
-	if len(os.Args) > 1 {
+	checkConfig := len(os.Args) == 2 && os.Args[1] == "check-config"
+	if len(os.Args) > 1 && !checkConfig {
 		if os.Args[1] != "listeners" {
 			slog.Error("unknown command", "command", os.Args[1])
 			os.Exit(statusBadConfiguration)
@@ -225,7 +240,7 @@ func main() {
 		}
 		return
 	}
-	status, err := run()
+	status, err := run(checkConfig)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "\nERROR: %v\n", err)
 		status = cmp.Or(status, 1)
@@ -233,5 +248,8 @@ func main() {
 
 	if status != 0 {
 		os.Exit(status)
+	}
+	if checkConfig {
+		fmt.Println("Configuration is valid.")
 	}
 }

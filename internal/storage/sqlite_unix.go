@@ -13,6 +13,15 @@ import (
 // PreparePrivateState validates the service's SQLite paths and sets the process umask.
 // Call it during startup, before opening SQLite or starting workers.
 func PreparePrivateState(path string) error {
+	if err := ValidatePrivateState(path); err != nil {
+		return err
+	}
+	syscall.Umask(0o077)
+	return nil
+}
+
+// ValidatePrivateState checks SQLite state paths without changing process or file permissions.
+func ValidatePrivateState(path string) error {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return fmt.Errorf("resolve SQLite path: %w", err)
@@ -43,6 +52,5 @@ func PreparePrivateState(path string) error {
 		}
 	}
 
-	syscall.Umask(0o077)
 	return nil
 }

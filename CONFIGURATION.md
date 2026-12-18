@@ -60,6 +60,14 @@ listener starts after successful storage initialization.
 
 ## Authentication and startup examples
 
+Run `./navidrome-wrapped check-config` with the service's environment, working
+directory, and user account to validate the configuration before startup. It
+checks the token file, authentication settings, listener addresses, and state
+and socket paths. A valid configuration prints `Configuration is valid.` and
+exits with status 0. Configuration errors exit with status 2. Database access,
+migrations, listener binding, and upstream TLS connections are deferred to
+normal service operation.
+
 Run the examples from the directory containing `navidrome-wrapped`, as its
 service user. Create the private state directory and token once.
 

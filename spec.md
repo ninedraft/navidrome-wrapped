@@ -300,6 +300,8 @@ runtime checks, older loader failures and upstream security fixes.
 
 See the [configuration reference](CONFIGURATION.md) for service environment variables, plugin settings, private endpoint grants, and startup examples. Keep the backend listeners reachable only by the trusted HTTPS proxy and any local Navidrome plugin using the DSM loopback endpoint.
 
+`navidrome-wrapped check-config` validates the service configuration and exits with status 0 on success or 2 on a configuration error. It exits before opening SQLite, starting listeners, or contacting Navidrome.
+
 On Unix, create a dedicated local state directory owned by the service account with mode `0700` before starting Wrapped. Place it under trusted parent directories and keep extended permissions such as ACLs private. The service requires the database and any existing `-wal`, `-shm`, or `-journal` files to be regular files owned by that account with mode `0600` and no additional hard links. It rejects symlinks for these files and the state directory and sets umask `0077` before opening SQLite.
 
 For an existing deployment, stop Wrapped and any other SQLite clients before changing ownership or permissions. Verify that the paths are the intended state directory and regular SQLite files, then use `chown` as needed, `chmod 700` on the directory, and `chmod 600` on each existing state file. Keep any [WAL file](https://www.sqlite.org/wal.html#the_wal_file) with its database so SQLite can recover committed writes on restart.
