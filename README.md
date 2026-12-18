@@ -78,6 +78,59 @@ Point the trusted HTTPS reverse proxy at `127.0.0.1:8080` and follow the
 Navidrome uses a private CA, mount a readable PEM bundle and set `SSL_CERT_FILE`
 to its path inside the container.
 
+### Docker Compose deployment
+
+Copy [compose.yaml](deploy/compose.yaml), [nginx.conf](deploy/nginx.conf), and
+[.env.example](deploy/.env.example) into a dedicated directory on a Docker host
+with port 443 available. This stack connects to your existing Navidrome v0.65.0
+server over HTTPS. Only Nginx publishes a port. Wrapped listens on loopback in
+Nginx's network namespace and stores SQLite in the `wrapped-state` volume.
+
+1. Copy `.env.example` to `.env`. Set `WRAPPED_IMAGE` to the release image
+   pinned by digest and `WRAPPED_NAVIDROME_URL` to the existing Navidrome
+   HTTPS base URL, including any base path. The endpoint must be reachable
+   from the container, present a trusted certificate, and let Navidrome
+   validate Subsonic credentials without an injected SSO identity.
+2. Point a DNS name such as `wrapped.example.com` at the Docker host. Create
+   the TLS directory with `(umask 077; mkdir -p private/tls)`. Put
+   its certificate chain and key in `private/tls/fullchain.pem` and
+   `private/tls/privkey.pem`. Keep the key readable only by the operator
+   and Nginx's master process. Arrange certificate renewal and run
+   `docker compose exec proxy nginx -s reload` after updating the files.
+3. Generate the ingest token on the Docker host. The command refuses to
+   overwrite an existing token. On standard rootful Linux,
+   the file-backed secret keeps its host ownership and permissions. If
+   Docker maps user IDs, use the host IDs that map to container
+   UID/GID `10001:10001`.
+
+   ```sh
+   umask 077
+   chmod 600 private/tls/privkey.pem
+   (set -C; openssl rand -hex 32 > private/ingest-token)
+   sudo chown 10001:10001 private/ingest-token
+   docker compose config --quiet
+   docker compose pull
+   docker compose up -d
+   ```
+
+4. Install the release's `navidrome-wrapped.ndp` on your existing Navidrome
+   server. Enable plugins and scrobble history, grant the plugin the appropriate
+   listeners and libraries, and set **Ingest URL** to
+   `https://wrapped.example.com/api/v1/reports`. Use the contents of
+   `private/ingest-token` as **Ingest Token**. If the endpoint resolves to a
+   private address from Navidrome, follow the
+   [private endpoint permissions](spec.md#deployment) before building the plugin.
+   Enable the plugin, then sign in at `https://wrapped.example.com/` as an
+   assigned listener and check for the first report after refresh.
+
+Nginx accepts HTTPS ingest on the same origin and forwards the bearer token for
+validation. It strips incoming identity headers and rate-limits sign-in POSTs
+by the direct connection address. Keep the token and TLS key out of `.env` and
+version control. [Proxy settings](spec.md#deployment) · [Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/) · [Nginx advisories](https://nginx.org/en/security_advisories.html)
+
+Run `docker compose down` to stop the stack while retaining saved reports.
+The `--volumes` option deletes the SQLite volume.
+
 ## CI and releases
 
 For the first public preview, record deployment verification and maintainer risk acceptance in the [release security checklist](RELEASE_SECURITY_CHECKLIST.md).

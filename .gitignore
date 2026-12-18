@@ -1,5 +1,7 @@
 /dist/
 /tweaks.md
+/deploy/.env
+/deploy/private/
 
 # Go build and test outputs
 *.exe
