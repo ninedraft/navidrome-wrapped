@@ -1,16 +1,16 @@
 -- name: InsertListener :exec
 INSERT INTO listeners (navidrome_username, listener_uuid)
-VALUES (?, ?)
+VALUES (CAST(sqlc.arg(navidrome_username) AS TEXT), sqlc.arg(listener_uuid))
 ON CONFLICT (navidrome_username) DO NOTHING;
 
 -- name: GetListenerUUID :one
-SELECT listener_uuid FROM listeners WHERE navidrome_username = ?;
+SELECT listener_uuid FROM listeners WHERE navidrome_username = CAST(sqlc.arg(navidrome_username) AS TEXT);
 
 -- name: GetReportGeneration :one
 SELECT reports.generated_at_unix
 FROM listeners
 JOIN reports ON reports.listener_uuid = listeners.listener_uuid
-WHERE listeners.navidrome_username = ? AND reports.year = ?;
+WHERE listeners.navidrome_username = CAST(sqlc.arg(navidrome_username) AS TEXT) AND reports.year = sqlc.arg(year);
 
 -- name: UpsertReport :execrows
 INSERT INTO reports (listener_uuid, year, schema_version, generated_at_unix, timezone,

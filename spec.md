@@ -24,7 +24,7 @@ Yearly listening reports for Navidrome v0.65.0. A Go WASM plugin builds reports.
 
 ## Listener identity
 
-On first sight of an opted-in listener, map their Navidrome username to a random Wrapped UUIDv4. Reuse it across refreshes. Report URLs and exports use only the Wrapped UUID. In v1, update the mapping manually before a rename or username reuse.
+On first sight of an opted-in listener, map their Navidrome username to a random Wrapped UUIDv4. Reuse it across refreshes. Report URLs and exports use only the Wrapped UUID. The Navidrome username is mutable and is not an immutable account ID. Before renaming an account or reusing its username, use the [offline listener command](README.md#offline-listener-maintenance). A detached listener keeps its UUID and saved reports, with no username authorized to read or refresh them. A later upload for the freed username creates a separate listener UUID.
 
 Select one authentication mode per deployment. In the default Navidrome mode, Wrapped verifies the listener's username and password with an HTTPS form POST to Navidrome's `/rest/getUser`. It sends a fresh Subsonic token and salt in the request body, verifies TLS, rejects redirects, and allows up to five seconds for the request. An explicit successful response supplies the username. The sign-in page distinguishes invalid credentials from a Navidrome outage. [Navidrome Subsonic API](https://www.navidrome.org/docs/developers/subsonic-api/)
 
@@ -230,8 +230,8 @@ Open the database in a writable local data directory. Enable WAL and turn on for
 
 ```sql
 CREATE TABLE listeners (
-    navidrome_username TEXT NOT NULL COLLATE NOCASE PRIMARY KEY,
-    listener_uuid      TEXT NOT NULL UNIQUE CHECK (listener_uuid IS uuid_str(listener_uuid))
+    navidrome_username TEXT COLLATE NOCASE UNIQUE,
+    listener_uuid      TEXT NOT NULL PRIMARY KEY CHECK (listener_uuid IS uuid_str(listener_uuid))
 ) STRICT;
 
 CREATE TABLE reports (

@@ -179,6 +179,17 @@ func serve(ctx context.Context, listeners map[net.Listener]http.Handler) error {
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		if os.Args[1] != "listeners" {
+			slog.Error("unknown command", "command", os.Args[1])
+			os.Exit(statusBadConfiguration)
+		}
+		if err := runListeners(context.Background(), os.Getenv("WRAPPED_DB_PATH"), os.Args[2:], os.Stdout); err != nil {
+			slog.Error("listener maintenance", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	status, err := run()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "\nERROR: %v\n", err)

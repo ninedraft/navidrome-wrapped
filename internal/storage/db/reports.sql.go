@@ -13,7 +13,7 @@ const getReport = `-- name: GetReport :one
 SELECT reports.listener_uuid, reports.year, reports.schema_version, reports.generated_at_unix, reports.timezone, reports.first_play_unix, reports.total_plays, reports.unique_tracks, reports.unresolved_plays
 FROM reports
 JOIN listeners USING (listener_uuid)
-WHERE reports.listener_uuid = ? AND reports.year = ? AND listeners.navidrome_username = ?
+WHERE reports.listener_uuid = ? AND reports.year = ? AND listeners.navidrome_username = CAST(?3 AS TEXT)
 `
 
 type GetReportParams struct {
@@ -47,7 +47,7 @@ WHERE blobs.id = ? AND EXISTS (
     FROM report_rankings
     JOIN listeners USING (listener_uuid)
     WHERE report_rankings.cover_blob_id = blobs.id
-      AND report_rankings.listener_uuid = ? AND report_rankings.year = ? AND listeners.navidrome_username = ?
+      AND report_rankings.listener_uuid = ? AND report_rankings.year = ? AND listeners.navidrome_username = CAST(?4 AS TEXT)
 )
 `
 
@@ -74,7 +74,7 @@ const listReportMonths = `-- name: ListReportMonths :many
 SELECT report_months.listener_uuid, report_months.year, report_months.month, report_months.plays, report_months.duration_ms, report_months.duration_known_plays
 FROM report_months
 JOIN listeners USING (listener_uuid)
-WHERE report_months.listener_uuid = ? AND report_months.year = ? AND listeners.navidrome_username = ?
+WHERE report_months.listener_uuid = ? AND report_months.year = ? AND listeners.navidrome_username = CAST(?3 AS TEXT)
 ORDER BY report_months.month
 `
 
@@ -118,7 +118,7 @@ const listReportRankings = `-- name: ListReportRankings :many
 SELECT report_rankings.listener_uuid, report_rankings.year, report_rankings.kind, report_rankings.rank, report_rankings.name, report_rankings.artist_name, report_rankings.plays, report_rankings.cover_blob_id, report_rankings.duration_ms, report_rankings.duration_known_plays
 FROM report_rankings
 JOIN listeners USING (listener_uuid)
-WHERE report_rankings.listener_uuid = ? AND report_rankings.year = ? AND listeners.navidrome_username = ?
+WHERE report_rankings.listener_uuid = ? AND report_rankings.year = ? AND listeners.navidrome_username = CAST(?3 AS TEXT)
 ORDER BY report_rankings.kind, report_rankings.rank
 `
 
@@ -166,7 +166,7 @@ const listReportYears = `-- name: ListReportYears :many
 SELECT reports.listener_uuid, reports.year
 FROM reports
 JOIN listeners USING (listener_uuid)
-WHERE listeners.navidrome_username = ?
+WHERE listeners.navidrome_username = CAST(?1 AS TEXT)
 ORDER BY reports.year DESC
 `
 

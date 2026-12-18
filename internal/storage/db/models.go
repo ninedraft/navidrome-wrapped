@@ -15,7 +15,7 @@ type Blob struct {
 }
 
 type Listener struct {
-	NavidromeUsername string
+	NavidromeUsername sql.NullString
 	ListenerUUID      string
 }
 

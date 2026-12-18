@@ -62,6 +62,20 @@ Run the [isolated Navidrome v0.65.0 preview](preview/README.md) to generate fixt
 
 Open `/` to sign in with Navidrome and view your latest report. Set `WRAPPED_NAVIDROME_URL` to Navidrome's HTTPS base URL. For an existing authenticating proxy, set `WRAPPED_AUTH_MODE=proxy` on upgrade and keep the same SQLite file. See the [deployment settings](spec.md#deployment) for proxy headers and rate limits.
 
+## Offline listener maintenance
+
+Navidrome usernames are mutable. A new account that reuses a username can inherit the old account's report access unless you detach the old mapping first.
+
+Before changing or reusing a username, pause plugin refreshes for the affected account and let queued jobs finish. Stop the Wrapped service to end active sessions and prevent ingest during maintenance. Run the following commands as the service user, with `WRAPPED_DB_PATH` set to the existing, migrated database.
+
+```sh
+navidrome-wrapped listeners --offline list
+navidrome-wrapped listeners --offline rename UUID NEW_USERNAME
+navidrome-wrapped listeners --offline detach UUID
+```
+
+Use the UUID shown by `list`. For the same account, use `rename` to keep its report URLs and saved reports under the new username. For account removal or username reuse, use `detach` to revoke access to the old reports while retaining them in SQLite. The next upload for the freed name creates a new UUID. Run `list` again to verify the mapping before restarting Wrapped and resuming collection for the intended account.
+
 ## Generate database code
 
 Install the pinned sqlc version with `mise install --locked`. The lockfile covers Linux and macOS on x64 and arm64.

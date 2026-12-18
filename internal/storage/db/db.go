@@ -33,6 +33,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteUnreferencedCoverStmt, err = db.PrepareContext(ctx, deleteUnreferencedCover); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteUnreferencedCover: %w", err)
 	}
+	if q.detachListenerStmt, err = db.PrepareContext(ctx, detachListener); err != nil {
+		return nil, fmt.Errorf("error preparing query DetachListener: %w", err)
+	}
 	if q.getListenerUUIDStmt, err = db.PrepareContext(ctx, getListenerUUID); err != nil {
 		return nil, fmt.Errorf("error preparing query GetListenerUUID: %w", err)
 	}
@@ -57,6 +60,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.insertReportRankingStmt, err = db.PrepareContext(ctx, insertReportRanking); err != nil {
 		return nil, fmt.Errorf("error preparing query InsertReportRanking: %w", err)
 	}
+	if q.listListenersStmt, err = db.PrepareContext(ctx, listListeners); err != nil {
+		return nil, fmt.Errorf("error preparing query ListListeners: %w", err)
+	}
 	if q.listReportMonthsStmt, err = db.PrepareContext(ctx, listReportMonths); err != nil {
 		return nil, fmt.Errorf("error preparing query ListReportMonths: %w", err)
 	}
@@ -65,6 +71,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.listReportYearsStmt, err = db.PrepareContext(ctx, listReportYears); err != nil {
 		return nil, fmt.Errorf("error preparing query ListReportYears: %w", err)
+	}
+	if q.renameListenerStmt, err = db.PrepareContext(ctx, renameListener); err != nil {
+		return nil, fmt.Errorf("error preparing query RenameListener: %w", err)
 	}
 	if q.upsertReportStmt, err = db.PrepareContext(ctx, upsertReport); err != nil {
 		return nil, fmt.Errorf("error preparing query UpsertReport: %w", err)
@@ -87,6 +96,11 @@ func (q *Queries) Close() error {
 	if q.deleteUnreferencedCoverStmt != nil {
 		if cerr := q.deleteUnreferencedCoverStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteUnreferencedCoverStmt: %w", cerr)
+		}
+	}
+	if q.detachListenerStmt != nil {
+		if cerr := q.detachListenerStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing detachListenerStmt: %w", cerr)
 		}
 	}
 	if q.getListenerUUIDStmt != nil {
@@ -129,6 +143,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing insertReportRankingStmt: %w", cerr)
 		}
 	}
+	if q.listListenersStmt != nil {
+		if cerr := q.listListenersStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listListenersStmt: %w", cerr)
+		}
+	}
 	if q.listReportMonthsStmt != nil {
 		if cerr := q.listReportMonthsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listReportMonthsStmt: %w", cerr)
@@ -142,6 +161,11 @@ func (q *Queries) Close() error {
 	if q.listReportYearsStmt != nil {
 		if cerr := q.listReportYearsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listReportYearsStmt: %w", cerr)
+		}
+	}
+	if q.renameListenerStmt != nil {
+		if cerr := q.renameListenerStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing renameListenerStmt: %w", cerr)
 		}
 	}
 	if q.upsertReportStmt != nil {
@@ -191,6 +215,7 @@ type Queries struct {
 	deleteReportMonthsStmt      *sql.Stmt
 	deleteReportRankingsStmt    *sql.Stmt
 	deleteUnreferencedCoverStmt *sql.Stmt
+	detachListenerStmt          *sql.Stmt
 	getListenerUUIDStmt         *sql.Stmt
 	getReportStmt               *sql.Stmt
 	getReportCoverStmt          *sql.Stmt
@@ -199,9 +224,11 @@ type Queries struct {
 	insertListenerStmt          *sql.Stmt
 	insertReportMonthStmt       *sql.Stmt
 	insertReportRankingStmt     *sql.Stmt
+	listListenersStmt           *sql.Stmt
 	listReportMonthsStmt        *sql.Stmt
 	listReportRankingsStmt      *sql.Stmt
 	listReportYearsStmt         *sql.Stmt
+	renameListenerStmt          *sql.Stmt
 	upsertReportStmt            *sql.Stmt
 }
 
@@ -212,6 +239,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteReportMonthsStmt:      q.deleteReportMonthsStmt,
 		deleteReportRankingsStmt:    q.deleteReportRankingsStmt,
 		deleteUnreferencedCoverStmt: q.deleteUnreferencedCoverStmt,
+		detachListenerStmt:          q.detachListenerStmt,
 		getListenerUUIDStmt:         q.getListenerUUIDStmt,
 		getReportStmt:               q.getReportStmt,
 		getReportCoverStmt:          q.getReportCoverStmt,
@@ -220,9 +248,11 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		insertListenerStmt:          q.insertListenerStmt,
 		insertReportMonthStmt:       q.insertReportMonthStmt,
 		insertReportRankingStmt:     q.insertReportRankingStmt,
+		listListenersStmt:           q.listListenersStmt,
 		listReportMonthsStmt:        q.listReportMonthsStmt,
 		listReportRankingsStmt:      q.listReportRankingsStmt,
 		listReportYearsStmt:         q.listReportYearsStmt,
+		renameListenerStmt:          q.renameListenerStmt,
 		upsertReportStmt:            q.upsertReportStmt,
 	}
 }

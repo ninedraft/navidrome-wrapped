@@ -70,7 +70,7 @@ func (q *Queries) DeleteUnreferencedCover(ctx context.Context, id []byte) error 
 }
 
 const getListenerUUID = `-- name: GetListenerUUID :one
-SELECT listener_uuid FROM listeners WHERE navidrome_username = ?
+SELECT listener_uuid FROM listeners WHERE navidrome_username = CAST(?1 AS TEXT)
 `
 
 func (q *Queries) GetListenerUUID(ctx context.Context, navidromeUsername string) (string, error) {
@@ -84,7 +84,7 @@ const getReportGeneration = `-- name: GetReportGeneration :one
 SELECT reports.generated_at_unix
 FROM listeners
 JOIN reports ON reports.listener_uuid = listeners.listener_uuid
-WHERE listeners.navidrome_username = ? AND reports.year = ?
+WHERE listeners.navidrome_username = CAST(?1 AS TEXT) AND reports.year = ?2
 `
 
 type GetReportGenerationParams struct {
@@ -118,7 +118,7 @@ func (q *Queries) InsertCoverBlob(ctx context.Context, arg InsertCoverBlobParams
 
 const insertListener = `-- name: InsertListener :exec
 INSERT INTO listeners (navidrome_username, listener_uuid)
-VALUES (?, ?)
+VALUES (CAST(?1 AS TEXT), ?2)
 ON CONFLICT (navidrome_username) DO NOTHING
 `
 
