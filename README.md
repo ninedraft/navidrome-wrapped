@@ -28,6 +28,8 @@ SPK builds also need jq.
 
 ## CI and releases
 
+For the first public preview, record deployment verification and maintainer risk acceptance in the [release security checklist](RELEASE_SECURITY_CHECKLIST.md).
+
 GitHub Actions builds the artifacts, uploads the Go coverage profile as `go-coverage`, and runs race tests and lint on pull requests and branch or tag pushes. Pushing a version tag such as `v0.1.0` publishes service archives for Linux and macOS on amd64 and arm64, the installable `.ndp` plugin, both DSM SPKs, and SHA-256 checksums after CI passes.
 
 Rehearse a release locally with Go, Make, and mise installed.
