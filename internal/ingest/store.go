@@ -12,17 +12,17 @@ import (
 )
 
 // save persists a validated upload.
-func (upload reportUpload) save(ctx context.Context, pool *sql.DB) (err error) {
+func (upload reportUpload) save(ctx context.Context, pool *sql.DB) (committed bool, err error) {
 	generatedAt := upload.GeneratedAt.UnixMilli()
 	storedGeneration, err := db.New(pool).GetReportGeneration(ctx, db.GetReportGenerationParams{
 		NavidromeUsername: upload.Username,
 		Year:              upload.Year,
 	})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("read stored report generation: %w", err)
+		return false, fmt.Errorf("read stored report generation: %w", err)
 	}
 	if err == nil && generatedAt <= storedGeneration {
-		return nil
+		return false, nil
 	}
 
 	report := upload.Report
@@ -49,7 +49,7 @@ func (upload reportUpload) save(ctx context.Context, pool *sql.DB) (err error) {
 
 	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin report transaction: %w", err)
+		return false, fmt.Errorf("begin report transaction: %w", err)
 	}
 	defer func() {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
@@ -61,27 +61,27 @@ func (upload reportUpload) save(ctx context.Context, pool *sql.DB) (err error) {
 		NavidromeUsername: upload.Username,
 		ListenerUUID:      uuid.NewV4().String(),
 	}); err != nil {
-		return fmt.Errorf("ensure report listener exists: %w", err)
+		return false, fmt.Errorf("ensure report listener exists: %w", err)
 	}
 	row.ListenerUUID, err = q.GetListenerUUID(ctx, upload.Username)
 	if err != nil {
-		return fmt.Errorf("resolve report listener UUID: %w", err)
+		return false, fmt.Errorf("resolve report listener UUID: %w", err)
 	}
 	changed, err := q.UpsertReport(ctx, row)
 	if err != nil {
-		return fmt.Errorf("upsert report: %w", err)
+		return false, fmt.Errorf("upsert report: %w", err)
 	}
 	if changed == 0 {
-		return nil
+		return false, nil
 	}
 
 	key := db.DeleteReportMonthsParams{ListenerUUID: row.ListenerUUID, Year: row.Year}
 	if err := q.DeleteReportMonths(ctx, key); err != nil {
-		return fmt.Errorf("clear previous report months: %w", err)
+		return false, fmt.Errorf("clear previous report months: %w", err)
 	}
 	previousCovers, err := q.DeleteReportRankings(ctx, db.DeleteReportRankingsParams(key))
 	if err != nil {
-		return fmt.Errorf("clear previous report rankings: %w", err)
+		return false, fmt.Errorf("clear previous report rankings: %w", err)
 	}
 	for i, plays := range report.MonthlyPlays {
 		month := db.InsertReportMonthParams{
@@ -92,7 +92,7 @@ func (upload reportUpload) save(ctx context.Context, pool *sql.DB) (err error) {
 			month.DurationKnownPlays = sql.NullInt64{Int64: *report.MonthlyDurationKnownPlays.values[i], Valid: true}
 		}
 		if err := q.InsertReportMonth(ctx, month); err != nil {
-			return fmt.Errorf("write report month %d: %w", i+1, err)
+			return false, fmt.Errorf("write report month %d: %w", i+1, err)
 		}
 	}
 	for _, group := range report.rankings() {
@@ -111,12 +111,12 @@ func (upload reportUpload) save(ctx context.Context, pool *sql.DB) (err error) {
 				if err := q.InsertCoverBlob(ctx, db.InsertCoverBlobParams{
 					ID: digest[:], Mimetype: cover.mimeType, Blob: cover.data,
 				}); err != nil {
-					return fmt.Errorf("write cover for report %s rank %d: %w", group.kind, i+1, err)
+					return false, fmt.Errorf("write cover for report %s rank %d: %w", group.kind, i+1, err)
 				}
 				ranking.CoverBlobID = digest[:]
 			}
 			if err := q.InsertReportRanking(ctx, ranking); err != nil {
-				return fmt.Errorf("write report %s rank %d: %w", group.kind, i+1, err)
+				return false, fmt.Errorf("write report %s rank %d: %w", group.kind, i+1, err)
 			}
 		}
 	}
@@ -125,11 +125,11 @@ func (upload reportUpload) save(ctx context.Context, pool *sql.DB) (err error) {
 			continue
 		}
 		if err := q.DeleteUnreferencedCover(ctx, id); err != nil {
-			return fmt.Errorf("remove unreferenced report cover %x: %w", id, err)
+			return false, fmt.Errorf("remove unreferenced report cover %x: %w", id, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit report snapshot: %w", err)
+		return false, fmt.Errorf("commit report snapshot: %w", err)
 	}
-	return nil
+	return true, nil
 }

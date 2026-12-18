@@ -37,7 +37,9 @@ func TestCallbackEnqueueFailures(t *testing.T) {
 	}
 	pdk.PDKMock.On("GetConfig", "report_timezone").Return("UTC", true).Once()
 	pdk.PDKMock.On("GetConfig", "report_year").Return("2025", true).Once()
-	pdk.PDKMock.On("Log", pdk.LogInfo, mock.Anything).Return().Once()
+	pdk.PDKMock.On("Log", pdk.LogInfo, mock.MatchedBy(func(line string) bool {
+		return strings.Contains(line, "assigned=3 queued=1 failed=2") && !strings.Contains(line, "alice")
+	})).Return().Once()
 	host.UsersMock.On("GetUsers").Return([]host.User{{UserName: "alice"}, {UserName: "bob"}, {UserName: "carol"}}, nil).Once()
 	first, last := errors.New("first failure"), errors.New("last failure")
 	host.TaskMock.On("Enqueue", "refresh", []byte(`{"username":"alice","year":2025}`)).Return("", first).Once()
@@ -45,9 +47,7 @@ func TestCallbackEnqueueFailures(t *testing.T) {
 	host.TaskMock.On("Enqueue", "refresh", []byte(`{"username":"carol","year":2025}`)).Return("", last).Once()
 
 	err := (wrapped.WrappedPlugin{}).OnCallback(scheduler.SchedulerCallbackRequest{ScheduleID: "on-load"})
-	if !errors.Is(err, first) || !errors.Is(err, last) ||
-		!strings.Contains(err.Error(), `enqueue Wrapped refresh for "alice" (2025)`) ||
-		!strings.Contains(err.Error(), `enqueue Wrapped refresh for "carol" (2025)`) {
+	if err == nil || err.Error() != "enqueue Wrapped refresh failed for 2 of 3 assigned listeners" {
 		t.Fatalf("callback error = %v, want both listener failures", err)
 	}
 	for _, stub := range mocks {
@@ -82,7 +82,10 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	pdk.PDKMock.On("GetConfig", "report_timezone").Return("Asia/Nicosia", true).Times(8)
 	pdk.PDKMock.On("GetConfig", "report_year").Return("2025", true).Twice()
 	pdk.PDKMock.On("Log", pdk.LogInfo, mock.Anything).Return().Twice()
-	pdk.PDKMock.On("Log", pdk.LogDebug, mock.Anything).Return().Times(3)
+	pdk.PDKMock.On("Log", pdk.LogDebug, mock.MatchedBy(func(line string) bool {
+		return strings.HasPrefix(line, "Wrapped refresh upload accepted year=2025 duration_ms=")
+	})).Run(func(args mock.Arguments) { t.Log(args.String(1)) }).Return().Times(3)
+	pdk.PDKMock.On("Log", pdk.LogWarn, mock.Anything).Return().Times(3)
 	host.TaskMock.On("CreateQueue", "refresh", host.QueueConfig{Concurrency: 1}).Return(nil).Once()
 	host.SchedulerMock.On("ScheduleRecurring", "0 4 * * *", "", "nightly").Return("nightly", nil).Once()
 	host.SchedulerMock.On("ScheduleOneTime", int32(1), "", "on-load").Return("on-load", nil).Once()
@@ -257,9 +260,9 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 		t.Fatalf("queued %d jobs, want %d", len(jobs), len(queued))
 	}
 	wantErrors := []string{
-		`refresh Wrapped report for "alice" (2025): fetch scrobbles failed`,
-		`refresh Wrapped report for "bob" (2025): match scrobbled tracks failed`,
-		`refresh Wrapped report for "rejected" (2025): upload snapshot: ingest returned HTTP 401`,
+		`refresh Wrapped report for 2025: fetch scrobbles failed`,
+		`refresh Wrapped report for 2025: match scrobbled tracks failed`,
+		`refresh Wrapped report for 2025: upload snapshot: ingest returned HTTP 401`,
 	}
 	for i, job := range jobs {
 		result, err := plugin.OnTaskExecute(job)
@@ -344,6 +347,7 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 		Return(make([]*types.Track, 100), nil).Once()
 	host.MatcherMock.On("MatchSongs", longBatch[100:], host.MatchOptions{Username: "bob"}).
 		Return([]*types.Track{}, nil).Once()
+	pdk.PDKMock.On("Log", pdk.LogWarn, mock.Anything).Return().Once()
 	if _, err := plugin.OnTaskExecute(jobs[1]); err == nil {
 		t.Fatal("mismatched Matcher response accepted")
 	}
@@ -367,13 +371,17 @@ func TestRefreshPublishesSnapshots(t *testing.T) {
 	host.ScrobbleRetrieverMock.On("GetScrobbles", "bob", bounds).Return(nil, nil, nil).Once()
 	host.HTTPMock.On("Send", mock.Anything).Return(nil, errors.New("test-token fixture-password")).Twice()
 	var logs []string
-	pdk.PDKMock.On("Log", mock.Anything, mock.Anything).Maybe().Run(func(args mock.Arguments) {
+	pdk.PDKMock.On("Log", pdk.LogWarn, mock.Anything).Once().Run(func(args mock.Arguments) {
 		logs = append(logs, args.String(1))
 	}).Return()
 	_, err = plugin.OnTaskExecute(jobs[1])
 	if err == nil || !strings.Contains(err.Error(), "HTTP transport failed on retry") {
 		t.Fatalf("upload failure returned %v", err)
 	}
+	if len(logs) != 1 || !strings.Contains(logs[0], "duration_ms=") || !strings.Contains(logs[0], "upload snapshot: HTTP transport failed on retry") {
+		t.Fatalf("expected a refresh failure diagnostic, got %v", logs)
+	}
+	t.Log(logs[0])
 	for _, output := range append(logs, err.Error()) {
 		if strings.Contains(output, "test-token") || strings.Contains(output, "fixture-password") {
 			t.Fatal("upload failure exposed a fixture credential")

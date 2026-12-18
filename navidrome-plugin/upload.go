@@ -69,7 +69,7 @@ func encodeSnapshot(getCover func(string) (string, []byte, error), settings refr
 	}
 	body, err := json.Marshal(snapshot)
 	if err != nil {
-		return nil, fmt.Errorf("encode snapshot: %w", err)
+		return nil, errors.New("encode snapshot failed")
 	}
 	if len(body) > protocol.MaxUploadBytes {
 		return nil, errors.New("snapshot without covers exceeds 8 MiB")
@@ -101,7 +101,7 @@ func encodeSnapshot(getCover func(string) (string, []byte, error), settings refr
 	if remaining < protocol.MaxUploadBytes-len(body) {
 		withCovers, err := json.Marshal(snapshot)
 		if err != nil {
-			return nil, fmt.Errorf("encode snapshot with covers: %w", err)
+			return nil, errors.New("encode snapshot with covers failed")
 		}
 		if len(withCovers) <= protocol.MaxUploadBytes {
 			body = withCovers

@@ -80,10 +80,16 @@ enabling the plugin. [Proxy settings](spec.md#deployment)
 
 ### 3. Verify the first report
 
-Check the Navidrome log for `Wrapped refresh requested for` after enabling.
-The plugin queues one refresh per assigned listener and processes the jobs
-one at a time. If you use the Nginx example, a `POST /api/v1/reports` with
-status `204` in the proxy access log confirms an accepted upload.
+Check the Navidrome log for `Wrapped refresh queued` after enabling. It shows
+the trigger, report year, queue counts and elapsed time. The plugin processes
+jobs one at a time. Failed collection or upload logs include the failed
+operation and elapsed time. At debug level, `Wrapped refresh upload accepted`
+confirms that the service acknowledged the upload.
+
+The Wrapped service logs `report ingest accepted` with `outcome=committed`
+for a saved snapshot and `outcome=unchanged` for an equal or older upload.
+Both return HTTP `204`. Rejections report the stage and HTTP status.
+Storage failures include a numeric SQLite result code when available.
 
 Open `https://wrapped.example.com/` and sign in as an assigned listener
 using their Navidrome credentials. Check the report year and a known play

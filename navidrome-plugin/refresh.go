@@ -91,7 +91,7 @@ func reportLocation(getConfig func(string) (string, bool)) (*time.Location, erro
 	}
 	location, err := time.LoadLocation(zone)
 	if err != nil {
-		return nil, fmt.Errorf("load report_timezone: %w", err)
+		return nil, errors.New("report_timezone must be a valid IANA timezone name")
 	}
 	return location, nil
 }

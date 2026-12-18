@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -71,6 +72,57 @@ func post(ctx context.Context, route http.Handler, body, auth, mediaType string)
 	response := httptest.NewRecorder()
 	route.ServeHTTP(response, req)
 	return response
+}
+
+func TestUploadDiagnostics(t *testing.T) {
+	// This test temporarily replaces the process-wide logger.
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	route, pool := newUploadRoute(t)
+	body := strings.ReplaceAll(validUpload, "sam", "fixture-listener")
+	body = strings.ReplaceAll(body, "First", "fixture-track")
+	for _, tt := range []struct {
+		body, auth string
+		status     int
+		wantLog    string
+	}{
+		{body, authorization, http.StatusNoContent, "outcome=committed"},
+		{body, authorization, http.StatusNoContent, "outcome=unchanged"},
+		{body, "Bearer fixture-password", http.StatusUnauthorized, "stage=authenticate status=401"},
+		{`{"fixture-payload":`, authorization, http.StatusBadRequest, "stage=decode status=400"},
+	} {
+		logs.Reset()
+		if got := post(t.Context(), route, tt.body, tt.auth, "application/json").Code; got != tt.status {
+			t.Fatalf("status = %d, want %d", got, tt.status)
+		}
+		if !strings.Contains(logs.String(), tt.wantLog) || !strings.Contains(logs.String(), "duration_ms=") {
+			t.Fatalf("expected %q and elapsed time in %q", tt.wantLog, logs.String())
+		}
+		if strings.Contains(logs.String(), "fixture-") || strings.Contains(logs.String(), "test-token") {
+			t.Fatal("ingest diagnostic exposed fixture data")
+		}
+		t.Log(strings.TrimSpace(logs.String()))
+	}
+
+	if _, err := pool.ExecContext(t.Context(), `CREATE TRIGGER reject_update BEFORE UPDATE ON reports
+		BEGIN SELECT RAISE(ABORT, 'fixture-storage-secret'); END`); err != nil {
+		t.Fatal(err)
+	}
+	logs.Reset()
+	newer := strings.Replace(body, "04:00:00Z", "04:00:01Z", 1)
+	if got := post(t.Context(), route, newer, authorization, "application/json").Code; got != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", got)
+	}
+	if strings.Contains(logs.String(), "fixture-") || strings.Contains(logs.String(), "test-token") {
+		t.Fatal("storage diagnostic exposed fixture data")
+	}
+	if !strings.Contains(logs.String(), "stage=store status=500") || !strings.Contains(logs.String(), "sqlite_code=1811") {
+		t.Fatalf("expected a storage failure diagnostic, got %q", logs.String())
+	}
+	t.Log(strings.TrimSpace(logs.String()))
 }
 
 func TestUploadHTTPValidation(t *testing.T) {
