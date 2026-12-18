@@ -43,6 +43,11 @@ memory on the same host as the service.
 Run the smoke script once per fresh database because it creates the initial
 admin and submits the fixture plays.
 
+The preview image provisions `/state` with mode `0700` for fresh Wrapped
+volumes. For a reused volume with older permissions, follow the SQLite state
+upgrade steps in the [deployment contract](../spec.md#deployment) with both
+Wrapped and the smoke script stopped.
+
 The smoke script restores Navidrome mode at the end. In that mode, Wrapped
 verifies credentials through an internal HTTPS listener using the preview CA.
 The preview uses Basic authentication in proxy mode for the synthetic listeners.

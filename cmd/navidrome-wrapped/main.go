@@ -68,6 +68,9 @@ func run() (int, error) {
 		}
 	}
 
+	if err := storage.PreparePrivateState(path); err != nil {
+		return statusBadConfiguration, fmt.Errorf("WRAPPED_DB_PATH: %w", err)
+	}
 	pool, err := storage.Open(path)
 	if err != nil {
 		return 1, err
