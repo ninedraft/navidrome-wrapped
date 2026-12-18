@@ -99,6 +99,8 @@ says **No report available yet**, check that the listener was assigned and
 look for refresh or upload errors in the Navidrome log. The plugin refreshes
 again nightly at 04:00 Navidrome server time. If you ran a one-time backfill,
 clear **On-load backfill year** after verifying it.
+See the [troubleshooting guide](TROUBLESHOOTING.md) for install, refresh, and
+storage failures.
 
 ## Supported Navidrome versions
 
