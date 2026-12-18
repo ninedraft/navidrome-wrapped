@@ -41,6 +41,7 @@
     }
 
     main { width: min(100% - 1.5rem, clamp(22rem, 59svh, 33rem)); padding-block: 1.25rem .75rem }
+    .snapshot-details { display: grid; gap: .25rem; margin-block-end: .75rem; color: var(--muted); font-size: .85rem }
     .sections { display: flex; flex-wrap: wrap; gap: .2rem; margin-block-end: 1rem }
     .sections a { padding: .5rem .6rem; border-radius: .35rem; text-decoration: none; color: var(--muted); font-size: .875rem; font-weight: 680 }
     .sections a:hover { background: #303642; color: var(--text) }
@@ -61,12 +62,10 @@
     .eyebrow { color: var(--blue); font-size: .77rem; font-weight: 740; text-transform: uppercase; letter-spacing: .12em }
     .subtle { color: var(--muted) }
     .slide-header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .55rem 1rem }
-    .slide-header > div { display: grid; gap: .45rem }
 
     .recap { background: #1c222c; border-block-start: 4px solid #347af0 }
-    .sleeve-header { display: flex; align-items: center; justify-content: space-between; gap: .4rem 1rem; flex-wrap: wrap }
-    .sleeve-header .brand { gap: .4rem; font-size: .85rem }
-    .sleeve-header .mark { width: 1rem }
+    .recap .brand { gap: .4rem; font-size: .85rem }
+    .recap .brand .mark { width: 1rem }
     .recap h1 { font-size: clamp(1.75rem, 4svh, 2.4rem); margin-block: .4rem .65rem }
     .metrics { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem 1.5rem }
     .metrics div { display: flex; flex-direction: column-reverse }
@@ -231,6 +230,15 @@
     </div>
   </header>
   <main>
+    {{$period := .Period}}
+    <aside class="snapshot-details" aria-label="Snapshot details">
+      <p>Generated {{template "snapshot-time" $period.Generated}} · Timezone {{.Report.Timezone}}</p>
+      {{if $period.Available}}
+      <p>Reporting period from {{template "snapshot-time" $period.Start}} up to (excluding) {{template "snapshot-time" $period.End}}.</p>
+      {{if not ($period.Start.Before $period.End)}}<p>The reporting period is empty.</p>{{end}}
+      {{else}}<p>Reporting period unavailable.</p>{{end}}
+      <p>Counts reflect the scrobbles available in Navidrome at collection time.</p>
+    </aside>
     <nav class="sections" aria-label="Report sections">
       <a href="#recap" aria-current="location">Recap</a>
       <a href="#artists">Artists</a>
@@ -243,10 +251,7 @@
       {{$singlePlay := eq .Report.TotalPlays 1}}
       <section id="recap" class="slide recap" aria-labelledby="recap-title"{{if $singlePlay}} data-sparse{{end}}>
         <header>
-          <div class="sleeve-header">
-            <p class="brand"><span class="mark" aria-hidden="true"></span>Navidrome</p>
-            <p class="eyebrow">January–November</p>
-          </div>
+          <p class="brand"><span class="mark" aria-hidden="true"></span>Navidrome</p>
           <h1 id="recap-title">{{.Year}} Wrapped</h1>
           <dl class="metrics">
             <div><dt>{{if $singlePlay}}Recorded play{{else}}Total recorded plays{{end}}</dt><dd class="total">{{number .Report.TotalPlays}}</dd></div>
@@ -377,7 +382,7 @@
       <section id="activity" class="slide" aria-labelledby="activity-title">
         {{$activity := activity .Report}}
         <header class="slide-header">
-          <div><p class="eyebrow">January–November · {{.Report.Timezone}}</p><h2 id="activity-title">Monthly activity</h2></div>
+          <h2 id="activity-title">Monthly activity</h2>
         </header>
         {{if $activity.PeakCount}}
         {{$peak := $activity.Peak}}
@@ -393,7 +398,7 @@
         </div>
         {{else}}<p class="empty">No plays in this report.</p>{{end}}
         <div class="chart">
-          <div class="months" role="group" aria-label="Plays by month">
+          <div class="months" role="group" aria-label="Recorded plays by month">
             {{range $activity.Months}}
             <button type="button" class="month" data-month="{{.Name}}"{{if .Peak}} data-peak{{end}} style="--fill:{{.Percent}}%" aria-label="{{.Name}}, {{template "play-count" .Plays}} · {{.Duration}}">
               <span class="plot"><strong>{{number .Plays}}</strong><span class="bar" aria-hidden="true"></span></span><span>{{.Short}}</span>
@@ -583,5 +588,6 @@
 
 {{define "cover"}}<span class="art">{{if .}}<img src="{{.}}" alt="" loading="lazy" decoding="async">{{else}}<span class="record" aria-hidden="true"></span>{{end}}</span>{{end}}
 
+{{define "snapshot-time"}}{{if gt .UTC.Year 0}}<time datetime="{{.UTC.Format "2006-01-02T15:04:05.999Z07:00"}}">{{.Format "Jan 2, 2006 15:04:05.999 MST"}}</time>{{else}}{{.Format "Jan 2, 2006 15:04:05.999 MST"}}{{end}}{{end}}
 {{define "play-count"}}{{number .}} {{if eq . 1}}play{{else}}plays{{end}}{{end}}
 {{define "simple-rank-line"}}<div class="rank-line"><span class="rank-copy">{{.Name}}</span><strong>{{number .Plays}}</strong></div>{{end}}

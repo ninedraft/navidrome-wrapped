@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ninedraft/navidrome-wrapped/internal/reportwindow"
 )
 
 //go:embed overview.html
@@ -19,6 +21,22 @@ var overview = template.Must(template.New("overview").Funcs(template.FuncMap{
 	"percent":      overviewPercent,
 	"topRanks":     overviewTopRanks,
 }).Parse(overviewHTML))
+
+type overviewPeriod struct {
+	Generated time.Time
+	Start     time.Time
+	End       time.Time
+	Available bool
+}
+
+func overviewPeriodFor(data snapshot) overviewPeriod {
+	loc, err := time.LoadLocation(data.Report.Timezone)
+	if err != nil {
+		return overviewPeriod{Generated: data.GeneratedAt}
+	}
+	start, end := reportwindow.Bounds(int(data.Year), loc, data.GeneratedAt)
+	return overviewPeriod{Generated: data.GeneratedAt.In(loc), Start: start, End: end.In(loc), Available: true}
+}
 
 type overviewRank struct {
 	ranking

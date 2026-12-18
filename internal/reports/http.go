@@ -106,7 +106,7 @@ func (s source) servePage(w http.ResponseWriter, r *http.Request, key db.GetRepo
 	// The inline hashes cover overview.html. Chart fills use style attributes, and PNG export fetches covers and decodes data images.
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; "+
 		"script-src 'sha256-ZIurggLD2aLRifBMYawQFLQMJ3ViKSo4jWO/fw5Vyeg='; "+
-		"style-src 'sha256-JhFZabXmdKaSu64jqPI9ZRyTTm7k/bo67Xz1DusIPmM='; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'")
+		"style-src 'sha256-jEDEEloQG3NU4RtWM9y6nHzXLYG+bNMARaJ0GTyQG3s='; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'")
 	s.serve("text/html; charset=utf-8", "", func(w io.Writer, data snapshot) error {
 		years, err := s.queries.ListReportYears(r.Context(), key.NavidromeUsername)
 		if err != nil {
@@ -116,7 +116,8 @@ func (s source) servePage(w http.ResponseWriter, r *http.Request, key db.GetRepo
 			snapshot
 			Years   []db.ListReportYearsRow
 			SignOut bool
-		}{data, years, s.identity.UsesSessions()})
+			Period  overviewPeriod
+		}{data, years, s.identity.UsesSessions(), overviewPeriodFor(data)})
 	})(w, r, key)
 }
 

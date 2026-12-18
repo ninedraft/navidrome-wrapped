@@ -62,9 +62,9 @@ func TestPrivateReports(t *testing.T) {
 		"monthly_plays":[0,0,0,0,0,0,0,0,0,0,0,0],
 		"top_tracks":[],"top_artists":[],"top_albums":[]
 	}`
-	uploadYear := func(username, report string, year int) string {
+	uploadYear := func(username, report string, year int, generated string) string {
 		t.Helper()
-		body := fmt.Sprintf(`{"navidrome_username":%q,"schema_version":1,"year":%d,"generated_at":"2026-12-01T02:00:00+02:00","report":%s}`, username, year, report)
+		body := fmt.Sprintf(`{"navidrome_username":%q,"schema_version":1,"year":%d,"generated_at":%q,"report":%s}`, username, year, generated, report)
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/reports", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer test-token")
 		req.Header.Set("Content-Type", "application/json")
@@ -81,14 +81,15 @@ func TestPrivateReports(t *testing.T) {
 	}
 	upload := func(username, report string) string {
 		t.Helper()
-		return uploadYear(username, report, 2026)
+		return uploadYear(username, report, 2026, "2026-12-01T02:00:00+02:00")
 	}
 	// A lossy 2×2 WebP used for both track and album covers.
 	const encoded = "UklGRjgAAABXRUJQVlA4ICwAAACwAQCdASoCAAIAAgA0JaACdLoABDAAAP7wm0P/EOdu/gVsU/8Buvi2XwAAAA=="
 	withCovers := strings.Replace(listening, `"plays":2}`, `"plays":2,"cover_base64":"`+encoded+`"}`, 1)
 	withCovers = strings.ReplaceAll(withCovers, `"artist_name":"","plays":3}`, `"artist_name":"","plays":3,"cover_base64":"`+encoded+`"}`)
 	ownerID := upload("sam", withCovers)
-	uploadYear("sam", empty, 2024)
+	uploadYear("sam", strings.Replace(empty, `"UTC"`, `"America/New_York"`, 1), 2024, "2026-12-01T00:00:00Z")
+	partialID := uploadYear("partial", strings.Replace(empty, `"UTC"`, `"Asia/Nicosia"`, 1), 2026, "2026-03-29T01:30:00.999Z")
 	emptyID := upload("pat", empty)
 	sharedID := upload("quinn", withCovers)
 	tieID := upload("tie", `{
@@ -282,6 +283,8 @@ func TestPrivateReports(t *testing.T) {
 			`<option value="2024">2024</option>`,
 			`<dt>Total recorded plays</dt><dd class="total">4</dd>`,
 			`<dt>Unresolved plays</dt><dd>1</dd>`,
+			`up to (excluding) <time datetime="2026-12-01T00:00:00Z">Dec 1, 2026 00:00:00 UTC</time>`,
+			"Counts reflect the scrobbles available in Navidrome at collection time.",
 			`id="artists-title">Top artists</h2>`,
 			`id="genres-title">Top genres</h2>`,
 			`<h3>Rock &amp; Roll</h3>`,
@@ -310,6 +313,32 @@ func TestPrivateReports(t *testing.T) {
 		}
 		if !strings.Contains(emptyPage, `<dd class="total">0</dd>`) || !strings.Contains(emptyPage, "No track rankings for this report.") || !strings.Contains(emptyPage, "No plays in this report.") {
 			t.Error("overview should render zero plays and an empty ranking")
+		}
+	})
+	t.Run("overview reporting period", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			path, user string
+			want       []string
+		}{
+			{"/wrapped/" + partialID + "/2026", "partial", []string{
+				`Generated <time datetime="2026-03-29T01:30:00.999Z">Mar 29, 2026 04:30:00.999 EEST</time> · Timezone Asia/Nicosia`,
+				`from <time datetime="2025-12-31T22:00:00Z">Jan 1, 2026 00:00:00 EET</time>`,
+				`up to (excluding) <time datetime="2026-03-29T01:30:00Z">Mar 29, 2026 04:30:00 EEST</time>`,
+			}},
+			{"/wrapped/" + ownerID + "/2024", "sam", []string{
+				`Generated <time datetime="2026-12-01T00:00:00Z">Nov 30, 2026 19:00:00 EST</time> · Timezone America/New_York`,
+				`from <time datetime="2024-01-01T05:00:00Z">Jan 1, 2024 00:00:00 EST</time>`,
+				`up to (excluding) <time datetime="2024-12-01T05:00:00Z">Dec 1, 2024 00:00:00 EST</time>`,
+			}},
+		} {
+			html := get(t, tc.path, http.StatusOK, tc.user).Body.String()
+			for _, want := range tc.want {
+				if !strings.Contains(html, want) {
+					t.Errorf("overview %s missing %q", tc.path, want)
+				}
+			}
 		}
 	})
 	t.Run("overview ties", func(t *testing.T) {
