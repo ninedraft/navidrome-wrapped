@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ninedraft/navidrome-wrapped/internal/reportwindow"
+	"github.com/ninedraft/navidrome-wrapped/internal/storage/db"
 )
 
 //go:embed overview.html
@@ -21,6 +22,14 @@ var overview = template.Must(template.New("overview").Funcs(template.FuncMap{
 	"percent":      overviewPercent,
 	"topRanks":     overviewTopRanks,
 }).Parse(overviewHTML))
+
+type overviewPage struct {
+	snapshot
+	Years      []db.ListReportYearsRow
+	SignOut    bool
+	Period     overviewPeriod
+	DemoCovers map[string]template.URL
+}
 
 type overviewPeriod struct {
 	Generated time.Time

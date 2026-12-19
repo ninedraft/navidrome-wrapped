@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Navidrome Wrapped 2025 · Fictional demo</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --canvas: #17191d;
+      --panel: #23262c;
+      --line: #3a404b;
+      --text: #f4f6fb;
+      --muted: #b6c0d0;
+      --blue: #81b9ff;
+      --brand: #2469dd;
+    }
+    *, *::before, *::after { box-sizing: border-box }
+    body { margin: 0; background: var(--canvas); color: var(--text); font: 1rem/1.5 system-ui, sans-serif }
+    h1, h2, h3, p, dl, dd, figure { margin: 0; overflow-wrap: anywhere }
+    h1, h2, h3 { line-height: 1.08; letter-spacing: -.035em }
+    button { font: inherit; color: inherit; cursor: pointer }
+    button[aria-disabled="true"] { color: #9aa8bb; cursor: default }
+    a { color: inherit }
+    :focus-visible { outline: 2px solid #a9d0ff; outline-offset: 3px }
+    [hidden] { display: none !important }
+
+    .topbar { background: var(--brand); box-shadow: 0 2px 0 #0003 }
+    .topbar-inner, main { width: min(100% - 2.5rem, 76rem); margin-inline: auto }
+    .topbar-inner { min-height: 3.5rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap }
+    .brand { display: flex; align-items: center; gap: .6rem; font-weight: 720; letter-spacing: -.01em }
+    .brand small { padding-inline-start: .65rem; border-inline-start: 1px solid #fff8; font-size: .85rem; font-weight: 550 }
+    .mark { width: 1.25rem; aspect-ratio: 1; border: 2px solid currentColor; border-radius: 50%; display: grid; place-items: center }
+    .mark::after { content: ""; width: .3rem; aspect-ratio: 1; border-radius: 50%; background: currentColor }
+    .downloads { display: flex; gap: .85rem; font-size: .82rem; font-weight: 620 }
+    .downloads a { text-decoration-color: #fffa; text-underline-offset: .23em }
+    .report-controls, .report-controls form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem }
+    .report-controls { gap: .75rem; padding-block: .4rem; font-size: .85rem }
+    .report-controls select, .report-controls button {
+      padding: .3rem .55rem; background: #193763; border: 1px solid #fff8; border-radius: .35rem; color: inherit; font: inherit
+    }
+
+    main { width: min(100% - 1.5rem, clamp(22rem, 59svh, 33rem)); padding-block: 1.25rem .75rem }
+    .snapshot-details { display: grid; gap: .25rem; margin-block-end: .75rem; color: var(--muted); font-size: .85rem }
+    .sections { display: flex; flex-wrap: wrap; gap: .2rem; margin-block-end: 1rem }
+    .sections a { padding: .5rem .6rem; border-radius: .35rem; text-decoration: none; color: var(--muted); font-size: .875rem; font-weight: 680 }
+    .sections a:hover { background: #303642; color: var(--text) }
+    .sections a[aria-current] { background: #253854; color: #b7d8ff; text-decoration: underline; text-underline-offset: .23em }
+    .deck {
+      position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 100%; gap: 1rem;
+      overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x mandatory;
+      border-radius: .85rem;
+    }
+    .deck[data-ready] { scrollbar-width: none }
+    .slide {
+      min-width: 0; min-height: clamp(29rem, calc(100svh - 12.5rem), 43rem);
+      padding: clamp(1rem, 2.7svh, 1.6rem); scroll-snap-align: start;
+      border: 1px solid var(--line); border-radius: .85rem; background: var(--panel);
+      display: flex; flex-direction: column; gap: 1rem;
+    }
+    .slide h2 { font-size: clamp(1.9rem, 4.8svh, 2.75rem) }
+    .eyebrow { color: var(--blue); font-size: .77rem; font-weight: 740; text-transform: uppercase; letter-spacing: .12em }
+    .subtle { color: var(--muted) }
+    .slide-header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .55rem 1rem }
+
+    .recap { background: #1c222c; border-block-start: 4px solid #347af0 }
+    .recap .brand { gap: .4rem; font-size: .85rem }
+    .recap .brand .mark { width: 1rem }
+    .recap h2 { font-size: clamp(1.75rem, 4svh, 2.4rem); margin-block: .4rem .65rem }
+    .metrics { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem 1.5rem }
+    .metrics div { display: flex; flex-direction: column-reverse }
+    .metrics dt { color: var(--muted); font-size: .9rem; font-weight: 620 }
+    .metrics dd { font-size: clamp(1.45rem, 3.6svh, 2.35rem); font-weight: 720; line-height: 1.08; letter-spacing: -.04em }
+    .metrics .total { color: var(--blue); font-size: clamp(2.75rem, 8.6svh, 5.2rem); font-weight: 820; letter-spacing: -.065em }
+    .hero-art {
+      display: flex; align-items: center; justify-content: center; flex: 1; isolation: isolate;
+      --disc-size: min(59%, clamp(7rem, calc(100svh - 31rem), 15rem));
+    }
+    .hero-art > .art, .hero-art > .record { flex: none; width: var(--disc-size) }
+    .hero-art > .art { z-index: 1; border-radius: .2rem; box-shadow: .2rem .65rem 1.65rem #0008 }
+    .hero-art > .art + .record { margin-inline-start: -24% }
+    .recap[data-sparse] .hero-art > .record { width: min(49%, 11rem) }
+
+    .art {
+      display: grid; place-items: center; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: .4rem;
+      background: #29364b;
+    }
+    .art img { display: block; width: 100%; height: 100%; object-fit: cover; color: transparent }
+    .record {
+      width: 72%; aspect-ratio: 1; border-radius: 50%;
+      background: radial-gradient(circle, #071124 0 3%, #5299fa 3% 6%, #0c1932 6% 21%, #548fff 21% 22%, transparent 22%),
+        repeating-radial-gradient(circle, #04256645 0 1px, transparent 1px 3px),
+        conic-gradient(from 25deg, #1275fc, #457fef, #104bc5, #1266ed, #719efa, #1853cd, #1275fc);
+      box-shadow: 0 .4rem 1.2rem #0c132889;
+    }
+    .recap-leaders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem 1rem; border-top: 1px solid var(--line); padding-block-start: .75rem }
+    .recap-leaders .lead-album { grid-column: 1 / -1 }
+    .recap-leaders dt { color: var(--blue); font-size: .78rem; font-weight: 690; margin-block-end: .1rem }
+    .recap-leaders dd { font-size: clamp(1rem, 2.4svh, 1.25rem); font-weight: 680; line-height: 1.16 }
+
+    .rank-slide { gap: .65rem }
+    .rank-slide h2 { font-size: clamp(1.75rem, 4.2svh, 2.4rem) }
+    .rank-slide .slide-header > p { font-size: .85rem }
+    .feature { position: relative; min-width: 0; display: grid; gap: .1rem; padding-block: .1rem .2rem }
+    .feature:has(.art) { grid-template-columns: auto minmax(0, 1fr); column-gap: .55rem; align-items: center }
+    .feature h3 { font-size: clamp(1.2rem, 2.8svh, 1.55rem) }
+    .feature .art { width: 2.65rem }
+    .feature-copy { display: grid; gap: .1rem }
+    .feature-meta { display: flex; flex-wrap: wrap; gap: .05rem .55rem; font-size: .8rem; line-height: 1.2 }
+    .feature-stat { color: #bad8ff; font-weight: 730 }
+    .rank-list { margin: 0; padding-inline-start: 1.75rem; font-variant-numeric: tabular-nums }
+    .rank-list li { padding: .3rem 0 .3rem .15rem; border-bottom: 1px solid var(--line) }
+    .rank-list li::marker { color: var(--muted); font-size: .84rem; font-weight: 650 }
+    .rank-list .featured { list-style: none }
+    .feature-rank { position: absolute; inset: .05rem auto auto -1.3rem; color: var(--blue); font-size: .84rem; font-weight: 650 }
+    .rank-line { display: flex; gap: .55rem; align-items: center; min-width: 0 }
+    .rank-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .9rem; font-weight: 650; line-height: 1.22 }
+    .rank-copy small { color: var(--muted); font-size: .8rem; font-weight: 450 }
+    .rank-line > strong { min-width: 3ch; text-align: end; font-size: .85rem; line-height: 1.22 }
+    .rank-duration { display: block; color: var(--muted); font-size: .72rem; font-weight: 450; line-height: 1.2 }
+    .rank-stats { flex-shrink: 0 }
+    .rank-bar { display: block; height: .22rem; margin-block-start: .22rem; border-radius: 1rem; background: #3c4656; overflow: hidden }
+    .rank-bar::before { content: ""; display: block; width: var(--fill); height: 100%; background: var(--blue) }
+    :is(#artists .rank-list, #genres .rank-list, .album-list):has(> li:nth-child(5)) {
+      flex: 1; display: flex; flex-direction: column;
+      & > li { flex: auto; align-content: center }
+    }
+    #genres .feature h3 { color: var(--blue); font-size: clamp(1.45rem, 3.8svh, 2.2rem) }
+    .genre-note { font-size: .8rem }
+    .cover-pile {
+      flex: 1; min-height: 0; container-type: size; isolation: isolate;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .cover-pile:not(:has(.art + .art)) { display: none }
+    .cover-pile .art {
+      --cover-size: min(25cqw, 74cqh, 8rem);
+      flex: none; width: var(--cover-size); border-radius: .2rem; box-shadow: 0 .45rem .9rem #0008;
+    }
+    .cover-pile .art + .art { margin-inline-start: calc(-.37 * var(--cover-size)) }
+    .cover-pile .art:first-child { transform: translateY(4%) rotate(-14deg) }
+    .cover-pile .art:nth-child(2) { z-index: 1; transform: translateY(-4%) rotate(-7deg) }
+    .cover-pile .art:nth-child(3) { z-index: 2; transform: translateY(4%) rotate(5deg) }
+    .cover-pile .art:nth-child(4) { z-index: 1; transform: translateY(-5%) rotate(11deg) }
+    .cover-pile .art:nth-child(5) { transform: translateY(5%) rotate(16deg) }
+    @container (height < 3rem) {
+      .cover-pile .art { display: none }
+    }
+    .action {
+      background: #282f3a; border: 1px solid #71829a; border-radius: .35rem; min-height: 2.35rem; padding: .3rem .7rem;
+    }
+    .action:hover:not([aria-disabled="true"]) { background: #324c70; color: var(--text) }
+    .album-list { list-style: none; margin: 0; padding: 0 }
+    .album-list li {
+      display: grid; grid-template-columns: 2.2ch auto minmax(0, 1fr) auto; align-items: center;
+      gap: .5rem; padding: .19rem 0; border-bottom: 1px solid var(--line);
+    }
+    .album-list .art { width: clamp(1.65rem, 3.8svh, 2.1rem) }
+    .album-list li > div { font-size: .9rem; line-height: 1.22 }
+    .album-list h3 { display: inline; font-size: inherit; letter-spacing: -.015em }
+    .album-list p { display: inline; font-size: .8rem }
+    .album-plays { min-width: 3ch; text-align: end; font-size: .85rem; font-variant-numeric: tabular-nums }
+    .album-rank { color: var(--blue); font-variant-numeric: tabular-nums; font-size: .76rem; font-weight: 740 }
+    .empty { color: var(--muted); align-self: start }
+
+    .activity-summary { display: grid; gap: .1rem }
+    .activity-summary h3 { color: var(--blue); font-size: clamp(1.85rem, 5.9svh, 3.35rem) }
+    .activity-summary .subtle { font-size: .88rem }
+    .chart { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: .65rem }
+    .months { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: .2rem }
+    .month {
+      display: grid; gap: .3rem; padding: .2rem .1rem; border: 1px solid transparent; border-radius: .35rem; background: transparent;
+      color: var(--muted); font-size: .79rem; font-variant-numeric: tabular-nums;
+    }
+    .plot { height: clamp(9rem, 32svh, 17rem); padding-block-start: 1.6rem; display: flex; flex-direction: column; justify-content: flex-end; gap: .15rem; border-bottom: 1px solid #71829a }
+    .month strong { color: var(--text); overflow-wrap: anywhere; user-select: text }
+    .bar { flex: 0 0 var(--fill); margin-inline: .15rem; border-radius: .2rem .2rem 0 0; background: #627fa5 }
+    .month[data-peak] .bar, .month[aria-pressed="true"] .bar { background: var(--blue) }
+    .month[aria-pressed="true"] { border-color: var(--blue) }
+    .month-detail { padding-block-start: .55rem; min-height: 1.9rem; color: var(--text); font-size: .88rem }
+
+    .deck-footer { display: flex; justify-content: flex-end; padding-block-start: .8rem }
+    .actions { display: flex; flex-wrap: wrap; gap: .45rem }
+    .action { font-size: .87rem; font-weight: 650 }
+    [data-copy-png] { min-width: 5.5rem }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+
+    @media (max-height: 48rem) {
+      main { padding-block: .9rem .35rem }
+      .sections { margin-block-end: .65rem }
+      .slide { padding-block: 1rem; gap: .75rem }
+    }
+    @media (max-width: 48rem) {
+      .topbar-inner { width: calc(100% - 1.5rem) }
+    }
+    @media (max-width: 35rem) {
+      .slide { min-height: min(calc(100vw + .5rem), 36rem); padding-inline: 1rem }
+      .deck[data-ready] .slide[inert] { contain: size }
+      :is(#artists, #albums, #genres):not([inert]):has(ol > li:nth-child(5)),
+      #tracks:not([inert]):has(.cover-pile .art + .art) { min-height: min(39.5rem, 100vw + 17rem, 100svh - 13rem) }
+      .sections a { display: grid; align-items: center; min-height: 2.75rem; padding-inline: .3rem; font-size: .83rem }
+      .action { min-height: 2.75rem }
+      .actions { width: 100% }
+      [data-copy-png] { margin-inline-end: auto }
+      .months { grid-template-columns: minmax(0, 1fr); gap: .15rem }
+      .month { grid-template-columns: 2.1rem minmax(0, 1fr) auto; gap: .4rem; align-items: center; min-height: 1.8rem; padding-inline: .35rem; text-align: start }
+      .plot { display: contents }
+      .month strong { grid-column: 3; grid-row: 1 }
+      .bar { grid-column: 2; grid-row: 1; width: var(--fill); height: .55rem; margin-inline: 0; border-radius: .25rem }
+    }
+  </style>
+</head>
+<body>
+
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="mark" aria-hidden="true"></span> Navidrome <small>Wrapped 2025</small></div>
+
+      <span class="downloads">Fictional demo</span>
+
+    </div>
+  </header>
+  <main>
+    <h1 class="visually-hidden">Navidrome Wrapped 2025</h1>
+
+    <aside class="snapshot-details" aria-label="Snapshot details">
+
+      <p>Fictional listening history and artwork for a sample listener. Sign-in, year switching, and JSON and CSV downloads are unavailable in this demo.</p>
+
+      <p>Generated <time datetime="2025-12-01T04:00:00Z">Dec 1, 2025 04:00:00 UTC</time> · Timezone UTC</p>
+
+      <p>Reporting period from <time datetime="2025-01-01T00:00:00Z">Jan 1, 2025 00:00:00 UTC</time> up to (excluding) <time datetime="2025-12-01T00:00:00Z">Dec 1, 2025 00:00:00 UTC</time>.</p>
+
+
+
+
+
+    </aside>
+    <nav class="sections" aria-label="Report sections">
+      <a href="#recap" aria-current="location">Recap</a>
+      <a href="#artists">Artists</a>
+      <a href="#tracks">Tracks</a>
+      <a href="#albums">Albums</a>
+      <a href="#genres">Genres</a>
+      <a href="#activity">Activity</a>
+    </nav>
+    <p id="deck-keys" class="visually-hidden">Use the Left and Right Arrow keys to move between cards.</p>
+    <div class="deck" tabindex="0" role="region" aria-label="Wrapped cards" aria-describedby="deck-keys">
+
+      <section id="recap" class="slide recap" aria-labelledby="recap-title">
+        <header>
+          <p class="brand"><span class="mark" aria-hidden="true"></span>Navidrome</p>
+          <h2 id="recap-title">2025 Wrapped</h2>
+          <dl class="metrics">
+            <div><dt>Total recorded plays</dt><dd class="total">1,284</dd></div>
+            <div><dt>Unique tracks</dt><dd>3</dd></div>
+
+          </dl>
+        </header>
+        <div class="hero-art" aria-hidden="true">
+
+
+
+          <span class="art"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAACgCAMAAAC8EZcfAAAAV1BMVEUlFC9wT1H/4Kb&#43;36Y4IThOM1Clb2/KlHThpn3zs4T5uIetiHGBW1VFLTzUfZOiX3eOVnJoPFVsSG6ybI45KVHhko&#43;LZmhhP2J5UYyMWo2bYo9OP3NYQ3lTacoHAAAE4UlEQVR42u3aa5eiOBAG4OCKNtgdHdPTHcT//zsXBTFALlWpXNg9vB/n0OVDLkXQYWzLli1btmzZsmXLlv9Xil2Rm2DPbrfLTbCn&#43;GflI7hly38v&#43;7I4HD&#43;quvo4Hopyn5szwxWnep5TsRpkcaz1Oa6hVe0/a1s&#43;/SufdqcQo1e74juKp&#43;5hRhaWTt4jpVft3Y7&#43;uD2AfHV9yDOCX0DeI19eQprPvfpCrMRUvvRCrC&#43;1EO9LK/TxpRRi9q8an73sFU9fXSfyQfvzMl4dGx3Y800fv6ceMgRfkkn228GvJNjJJF&#43;CIfwkAgkn2CQDGH0IaSswwSo8koHHqL492VfXUd9G6TMceY5PdF/tdZCHfh0YwOe3j4FveCGWoN8iBI4g5ZzwTsQTQ4g9EnWX&#43;J8E1UQ8FdLb9CMRW/VHEOBHPGAVBFjFAwbxBTzQ7Pm6R3DP&#43;Xn6L&#43;tag52P88vkn1a1i58&#43;zidddU19sORD1AfTip4ko28iXM&#43;zWPFx/j595DvN2HxcaTZBgMF9SrPJdqK2&#43;pRms4p3kqXv3WzW8Fb3h&#43;vy2nn534v1vlGY/ZsFk29sNmQgzVdwc/or8n67ZfO9mk3OAbxyay4BViFpBV64I3/oQxjVN2zlXN/yA3ycP38ryvM7yRniG5pNjgkG&#43;vpmk&#43;G3OrCvbzbJf&#43;2E&#43;4Zmk/j3YoHwDc0m5S/uexSPD83GKKx4ldk3bOXC5OM6YVLfIPwy&#43;TRC1/79Nqb08XHR/&#43;3B4JsLD&#43;W3PSywr2s2/Z/Pp/nveIEqLL5dYaF9XbMZKvzofYrwx8kzA/19nF9fNX60vpfwxzW7NuAvwcf571in/x&#43;Y1d/ZBVV9dE&#43;uDUjzde1QmYriVC0vuAJ5BiDVNxHqVwtYyKL4hmZjqwYVaoBXnEWfs7MaUMji&#43;MZmY6kGE7JIvuHzrS8LFx9gMN&#43;z2ZgPkxIqZNF83VY2HiaFlA1QyOL5zLnJLjeYcAIEvV7S00g5Cs8YYCKffEVAhCy1T0g5FQooMI3vJtVwt3AEYl4v/SNn6YUlAJjEJ6RECwcg7vXXM7elr2&#43;H09OPDojyCenna6QuN4eQYX1i3H7ISEMcwg5YIj7utYrQQiGNEVYhw7weiWZ&#43;39DcpPQUMrhPTBZRg/E10hpuETL/DwkxvdNSvwSgbgyAC9HtswlhQMMUgRZiA/CNC&#43;bXC9g461oC4Sn3esUD7SMQYHqn6&#43;WKBDonyLoQbxCaXWgHQj7AIgQtP4eQEXnSvBDh0zuE64SMylMr03x6IaPz9NOMm97ZXFxcQBxPJ/Tg6YUsBE/Oe7bH9M7KXMxAH56cbhXPEo&#43;IuXAO9L53Zav4LL&#43;l8KwDEnjv2o6rWuh9nhdAGk/2K8hR5N627R0oFFMgmScfC9ExvW0fO3EiZAF5ztzbMTbie791L8wsC89BVDpCyVLxZLuImah0VYbgufYfYviGGC9/P5kY7gPuwMvdw&#43;cgChTwDpoX7PDZiXDgHXzXPjzzLcOAd1RNbVp39OXcQJ&#43;ZwQ6fhdjYge7KgGEE8gzVGjOQcN/I2bVWu&#43;mBiNu2zjSqjr6YWALxVU3DiC6kI4opEK8zDqNvqXktBehdUjOMlFqzUiyAblE3YKknkK7rE2IqFkQWCPcuHK5SBGDom101cFgyawY&#43;iesGdsS1A9sNuAFzZwNS8y88BXHEnUB2ZAAAAABJRU5ErkJggg==" alt="" loading="lazy" decoding="async"></span>
+          <span class="record"></span>
+        </div>
+
+        <dl class="recap-leaders">
+          <div><dt>Top artist</dt><dd>Paper Satellites</dd></div>
+          <div><dt>Top track</dt><dd>Signal at Dusk</dd></div>
+          <div class="lead-album"><dt>Top album</dt><dd>Afterlight Atlas</dd></div>
+        </dl>
+
+      </section>
+
+      <section id="artists" class="slide rank-slide" aria-labelledby="artists-title">
+        <header class="slide-header"><h2 id="artists-title">Top artists</h2><p class="subtle">Ranked by plays</p></header>
+
+
+        <ol class="rank-list">
+
+            <li value="1" class="featured">
+
+              <div class="feature">
+                <span class="feature-rank" aria-hidden="true">1.</span>
+                <h3>Paper Satellites</h3>
+                <p class="feature-meta">
+                  <strong class="feature-stat">638 plays</strong>
+                  <span class="subtle">49.7% of recorded plays</span>
+                </p>
+              </div>
+
+              <span class="rank-bar" style="--fill:100%" aria-hidden="true"></span>
+            </li>
+
+            <li value="2">
+
+              <div class="rank-line"><span class="rank-copy">Copper Weather</span><strong>402</strong></div>
+
+              <span class="rank-bar" style="--fill:63.009404388714735%" aria-hidden="true"></span>
+            </li>
+
+            <li value="3">
+
+              <div class="rank-line"><span class="rank-copy">The Static Orchard</span><strong>244</strong></div>
+
+              <span class="rank-bar" style="--fill:38.244514106583075%" aria-hidden="true"></span>
+            </li>
+
+        </ol>
+
+      </section>
+
+      <section id="tracks" class="slide rank-slide" aria-labelledby="tracks-title">
+        <header class="slide-header"><h2 id="tracks-title">Top tracks</h2><p class="subtle">Ranked by plays</p></header>
+
+        <ol class="rank-list">
+
+            <li value="1" class="featured">
+
+              <div class="feature">
+                <span class="feature-rank" aria-hidden="true">1.</span>
+                <span class="art"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAACgCAMAAAC8EZcfAAAAV1BMVEUlFC9wT1H/4Kb&#43;36Y4IThOM1Clb2/KlHThpn3zs4T5uIetiHGBW1VFLTzUfZOiX3eOVnJoPFVsSG6ybI45KVHhko&#43;LZmhhP2J5UYyMWo2bYo9OP3NYQ3lTacoHAAAE4UlEQVR42u3aa5eiOBAG4OCKNtgdHdPTHcT//zsXBTFALlWpXNg9vB/n0OVDLkXQYWzLli1btmzZsmXLlv9Xil2Rm2DPbrfLTbCn&#43;GflI7hly38v&#43;7I4HD&#43;quvo4Hopyn5szwxWnep5TsRpkcaz1Oa6hVe0/a1s&#43;/SufdqcQo1e74juKp&#43;5hRhaWTt4jpVft3Y7&#43;uD2AfHV9yDOCX0DeI19eQprPvfpCrMRUvvRCrC&#43;1EO9LK/TxpRRi9q8an73sFU9fXSfyQfvzMl4dGx3Y800fv6ceMgRfkkn228GvJNjJJF&#43;CIfwkAgkn2CQDGH0IaSswwSo8koHHqL492VfXUd9G6TMceY5PdF/tdZCHfh0YwOe3j4FveCGWoN8iBI4g5ZzwTsQTQ4g9EnWX&#43;J8E1UQ8FdLb9CMRW/VHEOBHPGAVBFjFAwbxBTzQ7Pm6R3DP&#43;Xn6L&#43;tag52P88vkn1a1i58&#43;zidddU19sORD1AfTip4ko28iXM&#43;zWPFx/j595DvN2HxcaTZBgMF9SrPJdqK2&#43;pRms4p3kqXv3WzW8Fb3h&#43;vy2nn534v1vlGY/ZsFk29sNmQgzVdwc/or8n67ZfO9mk3OAbxyay4BViFpBV64I3/oQxjVN2zlXN/yA3ycP38ryvM7yRniG5pNjgkG&#43;vpmk&#43;G3OrCvbzbJf&#43;2E&#43;4Zmk/j3YoHwDc0m5S/uexSPD83GKKx4ldk3bOXC5OM6YVLfIPwy&#43;TRC1/79Nqb08XHR/&#43;3B4JsLD&#43;W3PSywr2s2/Z/Pp/nveIEqLL5dYaF9XbMZKvzofYrwx8kzA/19nF9fNX60vpfwxzW7NuAvwcf571in/x&#43;Y1d/ZBVV9dE&#43;uDUjzde1QmYriVC0vuAJ5BiDVNxHqVwtYyKL4hmZjqwYVaoBXnEWfs7MaUMji&#43;MZmY6kGE7JIvuHzrS8LFx9gMN&#43;z2ZgPkxIqZNF83VY2HiaFlA1QyOL5zLnJLjeYcAIEvV7S00g5Cs8YYCKffEVAhCy1T0g5FQooMI3vJtVwt3AEYl4v/SNn6YUlAJjEJ6RECwcg7vXXM7elr2&#43;H09OPDojyCenna6QuN4eQYX1i3H7ISEMcwg5YIj7utYrQQiGNEVYhw7weiWZ&#43;39DcpPQUMrhPTBZRg/E10hpuETL/DwkxvdNSvwSgbgyAC9HtswlhQMMUgRZiA/CNC&#43;bXC9g461oC4Sn3esUD7SMQYHqn6&#43;WKBDonyLoQbxCaXWgHQj7AIgQtP4eQEXnSvBDh0zuE64SMylMr03x6IaPz9NOMm97ZXFxcQBxPJ/Tg6YUsBE/Oe7bH9M7KXMxAH56cbhXPEo&#43;IuXAO9L53Zav4LL&#43;l8KwDEnjv2o6rWuh9nhdAGk/2K8hR5N627R0oFFMgmScfC9ExvW0fO3EiZAF5ztzbMTbie791L8wsC89BVDpCyVLxZLuImah0VYbgufYfYviGGC9/P5kY7gPuwMvdw&#43;cgChTwDpoX7PDZiXDgHXzXPjzzLcOAd1RNbVp39OXcQJ&#43;ZwQ6fhdjYge7KgGEE8gzVGjOQcN/I2bVWu&#43;mBiNu2zjSqjr6YWALxVU3DiC6kI4opEK8zDqNvqXktBehdUjOMlFqzUiyAblE3YKknkK7rE2IqFkQWCPcuHK5SBGDom101cFgyawY&#43;iesGdsS1A9sNuAFzZwNS8y88BXHEnUB2ZAAAAABJRU5ErkJggg==" alt="" loading="lazy" decoding="async"></span>
+                <div class="feature-copy">
+                  <h3>Signal at Dusk</h3>
+                  <p class="feature-meta">
+                    <span class="subtle">Paper Satellites</span>
+                    <strong class="feature-stat">638 plays<span class="rank-duration">Estimated 34h 44m 8s</span></strong>
+                  </p>
+                </div>
+              </div>
+
+            </li>
+
+            <li value="2">
+
+              <div class="rank-line">
+                <span class="rank-copy">Tidal Staircase <small>· Copper Weather</small></span>
+                <strong class="rank-stats">402 plays<span class="rank-duration">Estimated 21h 53m 12s</span></strong>
+              </div>
+
+            </li>
+
+            <li value="3">
+
+              <div class="rank-line">
+                <span class="rank-copy">Windows in the Rain <small>· The Static Orchard</small></span>
+                <strong class="rank-stats">244 plays<span class="rank-duration">Estimated 13h 17m 4s</span></strong>
+              </div>
+
+            </li>
+
+        </ol>
+
+        <div class="cover-pile" aria-hidden="true">
+
+
+            <span class="art"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAACgCAMAAAC8EZcfAAAAV1BMVEUlFC9wT1H/4Kb&#43;36Y4IThOM1Clb2/KlHThpn3zs4T5uIetiHGBW1VFLTzUfZOiX3eOVnJoPFVsSG6ybI45KVHhko&#43;LZmhhP2J5UYyMWo2bYo9OP3NYQ3lTacoHAAAE4UlEQVR42u3aa5eiOBAG4OCKNtgdHdPTHcT//zsXBTFALlWpXNg9vB/n0OVDLkXQYWzLli1btmzZsmXLlv9Xil2Rm2DPbrfLTbCn&#43;GflI7hly38v&#43;7I4HD&#43;quvo4Hopyn5szwxWnep5TsRpkcaz1Oa6hVe0/a1s&#43;/SufdqcQo1e74juKp&#43;5hRhaWTt4jpVft3Y7&#43;uD2AfHV9yDOCX0DeI19eQprPvfpCrMRUvvRCrC&#43;1EO9LK/TxpRRi9q8an73sFU9fXSfyQfvzMl4dGx3Y800fv6ceMgRfkkn228GvJNjJJF&#43;CIfwkAgkn2CQDGH0IaSswwSo8koHHqL492VfXUd9G6TMceY5PdF/tdZCHfh0YwOe3j4FveCGWoN8iBI4g5ZzwTsQTQ4g9EnWX&#43;J8E1UQ8FdLb9CMRW/VHEOBHPGAVBFjFAwbxBTzQ7Pm6R3DP&#43;Xn6L&#43;tag52P88vkn1a1i58&#43;zidddU19sORD1AfTip4ko28iXM&#43;zWPFx/j595DvN2HxcaTZBgMF9SrPJdqK2&#43;pRms4p3kqXv3WzW8Fb3h&#43;vy2nn534v1vlGY/ZsFk29sNmQgzVdwc/or8n67ZfO9mk3OAbxyay4BViFpBV64I3/oQxjVN2zlXN/yA3ycP38ryvM7yRniG5pNjgkG&#43;vpmk&#43;G3OrCvbzbJf&#43;2E&#43;4Zmk/j3YoHwDc0m5S/uexSPD83GKKx4ldk3bOXC5OM6YVLfIPwy&#43;TRC1/79Nqb08XHR/&#43;3B4JsLD&#43;W3PSywr2s2/Z/Pp/nveIEqLL5dYaF9XbMZKvzofYrwx8kzA/19nF9fNX60vpfwxzW7NuAvwcf571in/x&#43;Y1d/ZBVV9dE&#43;uDUjzde1QmYriVC0vuAJ5BiDVNxHqVwtYyKL4hmZjqwYVaoBXnEWfs7MaUMji&#43;MZmY6kGE7JIvuHzrS8LFx9gMN&#43;z2ZgPkxIqZNF83VY2HiaFlA1QyOL5zLnJLjeYcAIEvV7S00g5Cs8YYCKffEVAhCy1T0g5FQooMI3vJtVwt3AEYl4v/SNn6YUlAJjEJ6RECwcg7vXXM7elr2&#43;H09OPDojyCenna6QuN4eQYX1i3H7ISEMcwg5YIj7utYrQQiGNEVYhw7weiWZ&#43;39DcpPQUMrhPTBZRg/E10hpuETL/DwkxvdNSvwSgbgyAC9HtswlhQMMUgRZiA/CNC&#43;bXC9g461oC4Sn3esUD7SMQYHqn6&#43;WKBDonyLoQbxCaXWgHQj7AIgQtP4eQEXnSvBDh0zuE64SMylMr03x6IaPz9NOMm97ZXFxcQBxPJ/Tg6YUsBE/Oe7bH9M7KXMxAH56cbhXPEo&#43;IuXAO9L53Zav4LL&#43;l8KwDEnjv2o6rWuh9nhdAGk/2K8hR5N627R0oFFMgmScfC9ExvW0fO3EiZAF5ztzbMTbie791L8wsC89BVDpCyVLxZLuImah0VYbgufYfYviGGC9/P5kY7gPuwMvdw&#43;cgChTwDpoX7PDZiXDgHXzXPjzzLcOAd1RNbVp39OXcQJ&#43;ZwQ6fhdjYge7KgGEE8gzVGjOQcN/I2bVWu&#43;mBiNu2zjSqjr6YWALxVU3DiC6kI4opEK8zDqNvqXktBehdUjOMlFqzUiyAblE3YKknkK7rE2IqFkQWCPcuHK5SBGDom101cFgyawY&#43;iesGdsS1A9sNuAFzZwNS8y88BXHEnUB2ZAAAAABJRU5ErkJggg==" alt="" loading="lazy" decoding="async"></span>
+
+
+            <span class="art"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAACgCAMAAAC8EZcfAAAAZlBMVEULLz8ONkUWTFYbVFonaGUscWpUjnl1nYN4q4eBsopqkXnq4qqwx5iewJPGzp4/gHGnsovo2qTW2KRQd2zmypfjtYffnHQwX2DgpXuPnoMnVlpMYV5tdmixjnCJemfGonqQi3G1pn7nspvnAAAEe0lEQVR42u2c2XLiMBBFA/YYGRPGxkkYtkD&#43;/yfHJhhLspZuqWX0oPswU0kVycm93RJLS29vSUlJSUlJSUlJSUkv16LXctT961dDjWxLnV5PaYAbIWOmeyEjmO41jDi6B2PceDMiuuLNhIisvdlr0Q8vuIn&#43;eGERafiCEVLhhUK08GVZluf5n17d/91XcxOa&#43;LJfMFl5NiOhli/L/pikd5KWUMdnpnswzkCIShaedVg&#43;MJ4BMSQfBu&#43;OGI5QVX&#43;Q2oPUIkUdKvhQ6Zpz9idU8TnhaUz0JVTwudmnrUQ/wgWhfToTvQjJ&#43;VSElAb68ykI3S0MwkdJGIZPQUhkIBXflNDNQjRfUawYKxlbFcUshDKgGY6VvBhjZkgCQJnPsD4XpVoGxtyfEBzwutRrDQ7Z10AtX/EMtf8H4WLmaSEsYC7ce38ggs79LIQZqEq3KmUrNTn7WQjqYIVjm6qq3uVvMvXDfSyUDFQHrLBvW/XaTL4PCRlloQioDPjvFK&#43;uHmpghZi5AwIMnPJtqlE1t2RrPZQspDVQF&#43;&#43;gjQSoJHS2cGE1UGgPxsc7aCf2ibJTcldAawuL60tn0qaaqhb/BtVq45ixNWFp82XlrlJJ6mZFozhmvLAZqOteWVvrYuMGiDRwU&#43;lVl9wGaLWQKmGRb1eZ9M7v0EEADR3CTPGOMbNnKyn6xCVjGyA03kHcekgDaEmYr8AGwMc/e5hWoUvGllV6xHsH4QnrzeSn5XhAcMKQeB8anj0othN8xhbAAhcvt970gAU14LQEf3uSgeMVY55amFEDouMdtFMXYRhAPN4QMwGguYkLTPcqYp4UIb6NrYBbV75&#43;WwkOuHKMdxAjBpyUjHXvtWmyH9MCevN1rRIQsPDH67RrQwGuSPjkmOkAHRZnnUoywJw43kFb8mXGc3WZqqAFJIx30MoVULEX08Y7aOO4F08ByePlYyYAhO&#43;9TfPx&#43;fX50YCfy668AZfQeO9so6CUtfdTfkC8zYfAhqNs9mhAvo33Wxvb578vs6yULbKJecDWjw1IecACPjM&#43;ULABKLd7VMID4F7xrpDUCmSUrQNgS84mUEo/fY0B7Isw4&#43;PVtimhl/URXIK9hfvmyeZUbi6UJ8RbwO0cbALlPWYo4OIwH5tAWQMJ50bjBK7B0/kyM9rlG1GDv5vJcX/&#43;vs7Cdj4d4dvI4OGgY0gzr9&#43;n8bmCx8exy7w934gxL&#43;t2L/4S3Efu4mMfrz7b9Y3Cttu6nb7exA4t6GcW2nbtbOblxr2p4Dn2If158rtcXea4Bhps07wexg/OgMY&#43;QGZ2trWKx/rOzSAmj&#43;ofnZnXG3Sux2FCDzm7dah/BLSfOvTsltP026G&#43;fl3rg/oTEV4EfPHPD0Y/gRn/DGv8U8DRz1HHP4ke/yx/9Kch4j9PEv&#43;JnPjPNMV/Kiz&#43;c3Xxn0yM/2xn/Kdj4z9fHP8J7fjPuBMixn6PQeRXQQS/SyPyuz48TYz8QpfIr8SZ&#43;1KhuO88wjHGfbPVy&#43;8Ge4v65rIRMt6735KSkpKSkpKSkpIC6j/iqGMrimA&#43;9AAAAABJRU5ErkJggg==" alt="" loading="lazy" decoding="async"></span>
+
+
+            <span class="art"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAACgCAMAAAC8EZcfAAAAS1BMVEUwIDdjN2KlUHRzO1pOLU08JUF&#43;QGCLRWZIMD2ZS25tOVePR2l7SGGVZFqqdVrQlFrqml7ysFt5U0fYjWTGd2ngfGO1Ym/li2G&#43;iVEP0L/RAAAFQElEQVR42s3c23rqIBAFYIxarfVETUzf/0l3rSdCgFnDDLC5Tvz&#43;ZsFASFJjKrYF3e4Hdu/2X/qWbYAr1LfqmgBhnxtwRSDgW9&#43;P/GgCxH2TgKsBAd/qcWjXArjGfZsmQNznBVwJiPu2XQsg7jOfLYC071kAza5rAMQL9LwD1gAyfKZrAOT4lg2AHF8o4NJAji8YcGEgMIGsXwdvGgBp36sARgIuC&#43;T4IgEXBbJ8X/WBLN&#43;uqw6kB7DjW3XVgSxfYI1QGsgqgImASwF5vkTAhYA8n&#43;lqA4EJxD18WR3I8yUDLgKkfWv38K42kOnb1AbSPrcAUgHrA3kFmgxYHcj1fVUGcn070qcL5PrIDqgM5ProDqgLZE4gUMCqQK4PCVgTyPVBASsC2b5lXSDbhwXc7ZR89ABee2dgvq9mPmqNoBswuwCiAa&#43;yOAo&#43;MOBlMx&#43;9RlAMODCB7A/H09laez4dD/uAD5pC1AL2cccbzW3nw9a75FUrzJR3sOH27Z5StcJMeEcbb4fXKVWnEOTqeVexaoVxBvD&#43;bKl22uIB61SYFX75XhexZsArrPe57VgzYMd3An3WXupVmCzfb1WsVWHWeT7oGmr4DL//wUKVDsgdv27rh6Rvo&#43;vbs312SAN1fQu6Ps99w7VwwOwC7flSl1Cjwrgr1DxfHPip7OOO4Idv6GPAra6PfQEfvmEs1wEnPm4PHF4tfAkVKsz0DoTHO799gy1VYab3H9m&#43;YbyWCXh6B8IaIhNfMGOFRap3B8cp0p5vmK9qFCqMf/8r8AXGsTxgfwuB0QVnvvl0p&#43;9jFJlx7vM7obzCzLdg4DES8g3esrCAD15JB33efCwOOLSFBQ7iiG9SqsUVJvgMROazqgEvsoFRn9UMeJENjPscoHiRGvYhfXCI&#43;95AcYWJ&#43;IBRnPJd1DpgdA&#43;arIMp3xso7YDxPXJqJkn6bK9UYRJ7&#43;HuJz151Ak4&#43;Y5D4rE7A6WcgZ4HPqlQY4iH6UeC7d0HpRlval&#43;iEpO/RBcv6op3wHPG5XUKjA5I&#43;853t6xUqDO0zJtdnFQImH2LeDjpk&#43;np5wKTv/gw9z2flFQb0zXoh5uvFFYb0veKZLmlGyGfFHRD3mW2G7yrtgORbWO6vf7N9t4A/RBeQ4zPmSPnGqe8iDpjnM&#43;aH7xMFzPU9BgroO4srDOVbBM75iS4PgtdPtNEGTSCzduT4RFv5eb7bWB4BXy9ew&#43;T6fuvhKTCLeL6r&#43;DY432fuBXFM&#43;Hr5XRI6AUfarp9OxmOIJwmYnEDSvtsLJ3/Ece57b6dKKgy/AE7a/ZW2a/9M&#43;q1ztqMlFUboc15pu/aX8c93ufTeXrkgYKEPeyGmnQ9740lQYagBTPmwN57a&#43;UoHLCrQcMD5t8Fi3wcEbOcrHDA5gZC/APnypxCxD3rtPb/CUL419QPYW9HtfKUrjLAAJr&#43;u1qgwRuorHDABpH3F1whG5itdYdJAwAetEWQbbSJfjU/jBAUaDLjUVj5wLjSFSB8WCnx1vn3M91UJOAZEzoS&#43;nJK/Mxv0kROwAacQhbfyc33VPr7NK4DgGkHjpe1MHxSwbCs/BoR8Fb&#43;uzvJVqjAhIPaj0BqhyJeFmA8KWOvbZX6BBgNW8pkMH7RGUPq0dQrEzoACVvnuxweCZ1QN2AWCJ0BrBLWAHSAyARtwCtH67wguEPRBHVDjux8fiGYCdUDFgJ9A9CehgFV9huWrXGFeQPhPrlxhnkDYB60RdAP&#43;A6KHQgEr/fsLFwgf2iLgXyB8ZN01Ar9BAWtOIdzWoMKwGrRGaOhrMIWwWpsKc2v/ABCgFOWLLSWGAAAAAElFTkSuQmCC" alt="" loading="lazy" decoding="async"></span>
+
+        </div>
+
+
+      </section>
+
+      <section id="albums" class="slide rank-slide" aria-labelledby="albums-title">
+        <header class="slide-header"><h2 id="albums-title">Top albums</h2><p class="subtle">Ranked by plays</p></header>
+
+        <ol class="album-list" role="list">
+
+            <li value="1">
+              <span class="album-rank">#1</span>
+              <span class="art"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAACgCAMAAAC8EZcfAAAAV1BMVEUlFC9wT1H/4Kb&#43;36Y4IThOM1Clb2/KlHThpn3zs4T5uIetiHGBW1VFLTzUfZOiX3eOVnJoPFVsSG6ybI45KVHhko&#43;LZmhhP2J5UYyMWo2bYo9OP3NYQ3lTacoHAAAE4UlEQVR42u3aa5eiOBAG4OCKNtgdHdPTHcT//zsXBTFALlWpXNg9vB/n0OVDLkXQYWzLli1btmzZsmXLlv9Xil2Rm2DPbrfLTbCn&#43;GflI7hly38v&#43;7I4HD&#43;quvo4Hopyn5szwxWnep5TsRpkcaz1Oa6hVe0/a1s&#43;/SufdqcQo1e74juKp&#43;5hRhaWTt4jpVft3Y7&#43;uD2AfHV9yDOCX0DeI19eQprPvfpCrMRUvvRCrC&#43;1EO9LK/TxpRRi9q8an73sFU9fXSfyQfvzMl4dGx3Y800fv6ceMgRfkkn228GvJNjJJF&#43;CIfwkAgkn2CQDGH0IaSswwSo8koHHqL492VfXUd9G6TMceY5PdF/tdZCHfh0YwOe3j4FveCGWoN8iBI4g5ZzwTsQTQ4g9EnWX&#43;J8E1UQ8FdLb9CMRW/VHEOBHPGAVBFjFAwbxBTzQ7Pm6R3DP&#43;Xn6L&#43;tag52P88vkn1a1i58&#43;zidddU19sORD1AfTip4ko28iXM&#43;zWPFx/j595DvN2HxcaTZBgMF9SrPJdqK2&#43;pRms4p3kqXv3WzW8Fb3h&#43;vy2nn534v1vlGY/ZsFk29sNmQgzVdwc/or8n67ZfO9mk3OAbxyay4BViFpBV64I3/oQxjVN2zlXN/yA3ycP38ryvM7yRniG5pNjgkG&#43;vpmk&#43;G3OrCvbzbJf&#43;2E&#43;4Zmk/j3YoHwDc0m5S/uexSPD83GKKx4ldk3bOXC5OM6YVLfIPwy&#43;TRC1/79Nqb08XHR/&#43;3B4JsLD&#43;W3PSywr2s2/Z/Pp/nveIEqLL5dYaF9XbMZKvzofYrwx8kzA/19nF9fNX60vpfwxzW7NuAvwcf571in/x&#43;Y1d/ZBVV9dE&#43;uDUjzde1QmYriVC0vuAJ5BiDVNxHqVwtYyKL4hmZjqwYVaoBXnEWfs7MaUMji&#43;MZmY6kGE7JIvuHzrS8LFx9gMN&#43;z2ZgPkxIqZNF83VY2HiaFlA1QyOL5zLnJLjeYcAIEvV7S00g5Cs8YYCKffEVAhCy1T0g5FQooMI3vJtVwt3AEYl4v/SNn6YUlAJjEJ6RECwcg7vXXM7elr2&#43;H09OPDojyCenna6QuN4eQYX1i3H7ISEMcwg5YIj7utYrQQiGNEVYhw7weiWZ&#43;39DcpPQUMrhPTBZRg/E10hpuETL/DwkxvdNSvwSgbgyAC9HtswlhQMMUgRZiA/CNC&#43;bXC9g461oC4Sn3esUD7SMQYHqn6&#43;WKBDonyLoQbxCaXWgHQj7AIgQtP4eQEXnSvBDh0zuE64SMylMr03x6IaPz9NOMm97ZXFxcQBxPJ/Tg6YUsBE/Oe7bH9M7KXMxAH56cbhXPEo&#43;IuXAO9L53Zav4LL&#43;l8KwDEnjv2o6rWuh9nhdAGk/2K8hR5N627R0oFFMgmScfC9ExvW0fO3EiZAF5ztzbMTbie791L8wsC89BVDpCyVLxZLuImah0VYbgufYfYviGGC9/P5kY7gPuwMvdw&#43;cgChTwDpoX7PDZiXDgHXzXPjzzLcOAd1RNbVp39OXcQJ&#43;ZwQ6fhdjYge7KgGEE8gzVGjOQcN/I2bVWu&#43;mBiNu2zjSqjr6YWALxVU3DiC6kI4opEK8zDqNvqXktBehdUjOMlFqzUiyAblE3YKknkK7rE2IqFkQWCPcuHK5SBGDom101cFgyawY&#43;iesGdsS1A9sNuAFzZwNS8y88BXHEnUB2ZAAAAABJRU5ErkJggg==" alt="" loading="lazy" decoding="async"></span>
+              <div><h3>Afterlight Atlas</h3> <p class="subtle">· Paper Satellites</p></div>
+              <strong class="album-plays">638 plays<span class="rank-duration">Estimated 34h 44m 8s</span></strong>
+            </li>
+
+            <li value="2">
+              <span class="album-rank">#2</span>
+              <span class="art"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAACgCAMAAAC8EZcfAAAAZlBMVEULLz8ONkUWTFYbVFonaGUscWpUjnl1nYN4q4eBsopqkXnq4qqwx5iewJPGzp4/gHGnsovo2qTW2KRQd2zmypfjtYffnHQwX2DgpXuPnoMnVlpMYV5tdmixjnCJemfGonqQi3G1pn7nspvnAAAEe0lEQVR42u2c2XLiMBBFA/YYGRPGxkkYtkD&#43;/yfHJhhLspZuqWX0oPswU0kVycm93RJLS29vSUlJSUlJSUlJSUkv16LXctT961dDjWxLnV5PaYAbIWOmeyEjmO41jDi6B2PceDMiuuLNhIisvdlr0Q8vuIn&#43;eGERafiCEVLhhUK08GVZluf5n17d/91XcxOa&#43;LJfMFl5NiOhli/L/pikd5KWUMdnpnswzkCIShaedVg&#43;MJ4BMSQfBu&#43;OGI5QVX&#43;Q2oPUIkUdKvhQ6Zpz9idU8TnhaUz0JVTwudmnrUQ/wgWhfToTvQjJ&#43;VSElAb68ykI3S0MwkdJGIZPQUhkIBXflNDNQjRfUawYKxlbFcUshDKgGY6VvBhjZkgCQJnPsD4XpVoGxtyfEBzwutRrDQ7Z10AtX/EMtf8H4WLmaSEsYC7ce38ggs79LIQZqEq3KmUrNTn7WQjqYIVjm6qq3uVvMvXDfSyUDFQHrLBvW/XaTL4PCRlloQioDPjvFK&#43;uHmpghZi5AwIMnPJtqlE1t2RrPZQspDVQF&#43;&#43;gjQSoJHS2cGE1UGgPxsc7aCf2ibJTcldAawuL60tn0qaaqhb/BtVq45ixNWFp82XlrlJJ6mZFozhmvLAZqOteWVvrYuMGiDRwU&#43;lVl9wGaLWQKmGRb1eZ9M7v0EEADR3CTPGOMbNnKyn6xCVjGyA03kHcekgDaEmYr8AGwMc/e5hWoUvGllV6xHsH4QnrzeSn5XhAcMKQeB8anj0othN8xhbAAhcvt970gAU14LQEf3uSgeMVY55amFEDouMdtFMXYRhAPN4QMwGguYkLTPcqYp4UIb6NrYBbV75&#43;WwkOuHKMdxAjBpyUjHXvtWmyH9MCevN1rRIQsPDH67RrQwGuSPjkmOkAHRZnnUoywJw43kFb8mXGc3WZqqAFJIx30MoVULEX08Y7aOO4F08ByePlYyYAhO&#43;9TfPx&#43;fX50YCfy668AZfQeO9so6CUtfdTfkC8zYfAhqNs9mhAvo33Wxvb578vs6yULbKJecDWjw1IecACPjM&#43;ULABKLd7VMID4F7xrpDUCmSUrQNgS84mUEo/fY0B7Isw4&#43;PVtimhl/URXIK9hfvmyeZUbi6UJ8RbwO0cbALlPWYo4OIwH5tAWQMJ50bjBK7B0/kyM9rlG1GDv5vJcX/&#43;vs7Cdj4d4dvI4OGgY0gzr9&#43;n8bmCx8exy7w934gxL&#43;t2L/4S3Efu4mMfrz7b9Y3Cttu6nb7exA4t6GcW2nbtbOblxr2p4Dn2If158rtcXea4Bhps07wexg/OgMY&#43;QGZ2trWKx/rOzSAmj&#43;ofnZnXG3Sux2FCDzm7dah/BLSfOvTsltP026G&#43;fl3rg/oTEV4EfPHPD0Y/gRn/DGv8U8DRz1HHP4ke/yx/9Kch4j9PEv&#43;JnPjPNMV/Kiz&#43;c3Xxn0yM/2xn/Kdj4z9fHP8J7fjPuBMixn6PQeRXQQS/SyPyuz48TYz8QpfIr8SZ&#43;1KhuO88wjHGfbPVy&#43;8Ge4v65rIRMt6735KSkpKSkpKSkpIC6j/iqGMrimA&#43;9AAAAABJRU5ErkJggg==" alt="" loading="lazy" decoding="async"></span>
+              <div><h3>Soft Currents</h3> <p class="subtle">· Copper Weather</p></div>
+              <strong class="album-plays">402 plays<span class="rank-duration">Estimated 21h 53m 12s</span></strong>
+            </li>
+
+            <li value="3">
+              <span class="album-rank">#3</span>
+              <span class="art"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAACgCAMAAAC8EZcfAAAAS1BMVEUwIDdjN2KlUHRzO1pOLU08JUF&#43;QGCLRWZIMD2ZS25tOVePR2l7SGGVZFqqdVrQlFrqml7ysFt5U0fYjWTGd2ngfGO1Ym/li2G&#43;iVEP0L/RAAAFQElEQVR42s3c23rqIBAFYIxarfVETUzf/0l3rSdCgFnDDLC5Tvz&#43;ZsFASFJjKrYF3e4Hdu/2X/qWbYAr1LfqmgBhnxtwRSDgW9&#43;P/GgCxH2TgKsBAd/qcWjXArjGfZsmQNznBVwJiPu2XQsg7jOfLYC071kAza5rAMQL9LwD1gAyfKZrAOT4lg2AHF8o4NJAji8YcGEgMIGsXwdvGgBp36sARgIuC&#43;T4IgEXBbJ8X/WBLN&#43;uqw6kB7DjW3XVgSxfYI1QGsgqgImASwF5vkTAhYA8n&#43;lqA4EJxD18WR3I8yUDLgKkfWv38K42kOnb1AbSPrcAUgHrA3kFmgxYHcj1fVUGcn070qcL5PrIDqgM5ProDqgLZE4gUMCqQK4PCVgTyPVBASsC2b5lXSDbhwXc7ZR89ABee2dgvq9mPmqNoBswuwCiAa&#43;yOAo&#43;MOBlMx&#43;9RlAMODCB7A/H09laez4dD/uAD5pC1AL2cccbzW3nw9a75FUrzJR3sOH27Z5StcJMeEcbb4fXKVWnEOTqeVexaoVxBvD&#43;bKl22uIB61SYFX75XhexZsArrPe57VgzYMd3An3WXupVmCzfb1WsVWHWeT7oGmr4DL//wUKVDsgdv27rh6Rvo&#43;vbs312SAN1fQu6Ps99w7VwwOwC7flSl1Cjwrgr1DxfHPip7OOO4Idv6GPAra6PfQEfvmEs1wEnPm4PHF4tfAkVKsz0DoTHO799gy1VYab3H9m&#43;YbyWCXh6B8IaIhNfMGOFRap3B8cp0p5vmK9qFCqMf/8r8AXGsTxgfwuB0QVnvvl0p&#43;9jFJlx7vM7obzCzLdg4DES8g3esrCAD15JB33efCwOOLSFBQ7iiG9SqsUVJvgMROazqgEvsoFRn9UMeJENjPscoHiRGvYhfXCI&#43;95AcYWJ&#43;IBRnPJd1DpgdA&#43;arIMp3xso7YDxPXJqJkn6bK9UYRJ7&#43;HuJz151Ak4&#43;Y5D4rE7A6WcgZ4HPqlQY4iH6UeC7d0HpRlval&#43;iEpO/RBcv6op3wHPG5XUKjA5I&#43;853t6xUqDO0zJtdnFQImH2LeDjpk&#43;np5wKTv/gw9z2flFQb0zXoh5uvFFYb0veKZLmlGyGfFHRD3mW2G7yrtgORbWO6vf7N9t4A/RBeQ4zPmSPnGqe8iDpjnM&#43;aH7xMFzPU9BgroO4srDOVbBM75iS4PgtdPtNEGTSCzduT4RFv5eb7bWB4BXy9ew&#43;T6fuvhKTCLeL6r&#43;DY432fuBXFM&#43;Hr5XRI6AUfarp9OxmOIJwmYnEDSvtsLJ3/Ece57b6dKKgy/AE7a/ZW2a/9M&#43;q1ztqMlFUboc15pu/aX8c93ufTeXrkgYKEPeyGmnQ9740lQYagBTPmwN57a&#43;UoHLCrQcMD5t8Fi3wcEbOcrHDA5gZC/APnypxCxD3rtPb/CUL419QPYW9HtfKUrjLAAJr&#43;u1qgwRuorHDABpH3F1whG5itdYdJAwAetEWQbbSJfjU/jBAUaDLjUVj5wLjSFSB8WCnx1vn3M91UJOAZEzoS&#43;nJK/Mxv0kROwAacQhbfyc33VPr7NK4DgGkHjpe1MHxSwbCs/BoR8Fb&#43;uzvJVqjAhIPaj0BqhyJeFmA8KWOvbZX6BBgNW8pkMH7RGUPq0dQrEzoACVvnuxweCZ1QN2AWCJ0BrBLWAHSAyARtwCtH67wguEPRBHVDjux8fiGYCdUDFgJ9A9CehgFV9huWrXGFeQPhPrlxhnkDYB60RdAP&#43;A6KHQgEr/fsLFwgf2iLgXyB8ZN01Ar9BAWtOIdzWoMKwGrRGaOhrMIWwWpsKc2v/ABCgFOWLLSWGAAAAAElFTkSuQmCC" alt="" loading="lazy" decoding="async"></span>
+              <div><h3>Room Tones</h3> <p class="subtle">· The Static Orchard</p></div>
+              <strong class="album-plays">244 plays<span class="rank-duration">Estimated 13h 17m 4s</span></strong>
+            </li>
+
+        </ol>
+
+      </section>
+
+      <section id="genres" class="slide rank-slide" aria-labelledby="genres-title">
+        <header class="slide-header"><h2 id="genres-title">Top genres</h2><p class="subtle">Ranked by plays</p></header>
+
+
+        <ol class="rank-list">
+
+            <li value="1" class="featured">
+
+              <div class="feature">
+                <span class="feature-rank" aria-hidden="true">1.</span>
+                <h3>Electronic</h3>
+                <p class="feature-meta"><strong class="feature-stat">882 plays</strong></p>
+              </div>
+
+              <span class="rank-bar" style="--fill:100%" aria-hidden="true"></span>
+            </li>
+
+            <li value="2">
+
+              <div class="rank-line"><span class="rank-copy">Ambient</span><strong>402</strong></div>
+
+              <span class="rank-bar" style="--fill:45.57823129251701%" aria-hidden="true"></span>
+            </li>
+
+        </ol>
+        <p class="genre-note subtle">A play can count toward more than one genre.</p>
+
+      </section>
+
+      <section id="activity" class="slide" aria-labelledby="activity-title">
+
+        <header class="slide-header">
+          <h2 id="activity-title">Monthly activity</h2>
+        </header>
+
+
+        <div class="activity-summary">
+
+          <p class="eyebrow">August · Busiest month</p>
+          <h3>205 plays</h3>
+          <p class="subtle">16.0% of recorded plays</p>
+
+          <p class="subtle">Estimated 11h 9m 40s</p>
+        </div>
+
+        <div class="chart">
+          <div class="months" role="group" aria-label="Recorded plays by month">
+
+            <button type="button" class="month" data-month="January" style="--fill:16.585365853658537%" aria-label="January, 34 plays · Estimated 1h 51m 4s">
+              <span class="plot"><strong>34</strong><span class="bar" aria-hidden="true"></span></span><span>Jan</span>
+            </button>
+
+            <button type="button" class="month" data-month="February" style="--fill:28.29268292682927%" aria-label="February, 58 plays · Estimated 3h 9m 28s">
+              <span class="plot"><strong>58</strong><span class="bar" aria-hidden="true"></span></span><span>Feb</span>
+            </button>
+
+            <button type="button" class="month" data-month="March" style="--fill:37.5609756097561%" aria-label="March, 77 plays · Estimated 4h 11m 32s">
+              <span class="plot"><strong>77</strong><span class="bar" aria-hidden="true"></span></span><span>Mar</span>
+            </button>
+
+            <button type="button" class="month" data-month="April" style="--fill:62.4390243902439%" aria-label="April, 128 plays · Estimated 6h 58m 8s">
+              <span class="plot"><strong>128</strong><span class="bar" aria-hidden="true"></span></span><span>Apr</span>
+            </button>
+
+            <button type="button" class="month" data-month="May" style="--fill:46.34146341463415%" aria-label="May, 95 plays · Estimated 5h 10m 20s">
+              <span class="plot"><strong>95</strong><span class="bar" aria-hidden="true"></span></span><span>May</span>
+            </button>
+
+            <button type="button" class="month" data-month="June" style="--fill:68.78048780487805%" aria-label="June, 141 plays · Estimated 7h 40m 36s">
+              <span class="plot"><strong>141</strong><span class="bar" aria-hidden="true"></span></span><span>Jun</span>
+            </button>
+
+            <button type="button" class="month" data-month="July" style="--fill:79.51219512195122%" aria-label="July, 163 plays · Estimated 8h 52m 28s">
+              <span class="plot"><strong>163</strong><span class="bar" aria-hidden="true"></span></span><span>Jul</span>
+            </button>
+
+            <button type="button" class="month" data-month="August" data-peak style="--fill:100%" aria-label="August, 205 plays · Estimated 11h 9m 40s">
+              <span class="plot"><strong>205</strong><span class="bar" aria-hidden="true"></span></span><span>Aug</span>
+            </button>
+
+            <button type="button" class="month" data-month="September" style="--fill:83.90243902439025%" aria-label="September, 172 plays · Estimated 9h 21m 52s">
+              <span class="plot"><strong>172</strong><span class="bar" aria-hidden="true"></span></span><span>Sep</span>
+            </button>
+
+            <button type="button" class="month" data-month="October" style="--fill:54.146341463414636%" aria-label="October, 111 plays · Estimated 6h 2m 36s">
+              <span class="plot"><strong>111</strong><span class="bar" aria-hidden="true"></span></span><span>Oct</span>
+            </button>
+
+            <button type="button" class="month" data-month="November" style="--fill:48.78048780487805%" aria-label="November, 100 plays · Estimated 5h 26m 40s">
+              <span class="plot"><strong>100</strong><span class="bar" aria-hidden="true"></span></span><span>Nov</span>
+            </button>
+
+          </div>
+          <p class="month-detail" role="status">August · 205 plays · Estimated 11h 9m 40s</p>
+        </div>
+      </section>
+    </div>
+
+    <footer class="deck-footer" hidden>
+      <p class="position visually-hidden" role="status"></p>
+      <div class="actions">
+        <button class="action" type="button" data-copy-png aria-label="Copy PNG">Copy PNG</button>
+        <button class="action" type="button" data-prev>← Previous</button>
+        <button class="action" type="button" data-next>Next →</button>
+      </div>
+      <p id="copy-status" class="visually-hidden" role="status"></p>
+    </footer>
+  </main>
+
+  <script>
+    const deck = document.querySelector(".deck");
+    const slides = [...deck.querySelectorAll(".slide")];
+    const links = [...document.querySelectorAll(".sections a")];
+    const footer = document.querySelector(".deck-footer");
+    const previous = footer.querySelector("[data-prev]");
+    const next = footer.querySelector("[data-next]");
+    const position = footer.querySelector(".position");
+    const copyButton = footer.querySelector("[data-copy-png]");
+    const copyStatus = footer.querySelector("#copy-status");
+    let active = -1;
+
+    function selectSlide(index, updateURL) {
+      if (active === index) return;
+      if (slides[active]?.contains(document.activeElement)) deck.focus({preventScroll: true});
+      active = index;
+      for (const [i, slide] of slides.entries()) {
+        slide.inert = i !== index;
+        if (i === index) links[i].setAttribute("aria-current", "location");
+        else links[i].removeAttribute("aria-current");
+      }
+      if (updateURL) history.replaceState(null, "", links[index].hash);
+      position.textContent = links[index].textContent + " · " + (index + 1) + " of " + slides.length;
+      previous.setAttribute("aria-disabled", index === 0);
+      next.setAttribute("aria-disabled", index === slides.length - 1);
+    }
+
+    function goTo(index, updateURL = true) {
+      if (index < 0 || index >= slides.length) return;
+      selectSlide(index, updateURL);
+      deck.scrollLeft = slides[index].offsetLeft;
+    }
+
+    function openHash() {
+      goTo(Math.max(0, links.findIndex(link => link.hash === location.hash)), false);
+    }
+
+    for (const [i, link] of links.entries()) {
+      link.addEventListener("click", event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        goTo(i);
+        if (event.detail === 0) deck.focus();
+      });
+    }
+    previous.addEventListener("click", () => goTo(active - 1));
+    next.addEventListener("click", () => goTo(active + 1));
+    deck.addEventListener("keydown", event => {
+      if (event.target !== deck || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      event.preventDefault();
+      goTo(active + (event.key === "ArrowRight" ? 1 : -1));
+    });
+    window.addEventListener("hashchange", openHash);
+
+    async function cardPNG(slide) {
+      const {width, height} = slide.getBoundingClientRect();
+      const card = slide.cloneNode(true);
+      Object.assign(card.style, {width: width + "px", height: height + "px", minHeight: "0", borderRadius: "0"});
+      const content = document.createElement("body");
+      content.style.background = "transparent";
+
+      content.style.fontFamily = "Arial, sans-serif";
+      content.append(document.querySelector("head style").cloneNode(true), card);
+
+      const covers = [...card.querySelectorAll("img")];
+      await Promise.all(covers.map(async img => {
+        const response = await fetch(img.src, {mode: "same-origin"});
+        if (!response.ok) throw new Error("Could not load cover art");
+        const cover = await response.blob();
+        img.removeAttribute("loading");
+        img.src = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(cover);
+        });
+        await img.decode();
+      }));
+
+
+      const markup = new XMLSerializer().serializeToString(content);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${innerWidth}" height="${Math.max(innerHeight, Math.ceil(height))}">
+        <foreignObject width="${width}" height="${height}">${markup}</foreignObject>
+      </svg>`;
+      const image = new Image();
+      image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      await image.decode();
+
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(width * 2);
+      canvas.height = Math.ceil(height * 2);
+      const context = canvas.getContext("2d");
+      context.scale(2, 2);
+      context.drawImage(image, 0, 0);
+      if (covers.length) {
+
+        await new Promise(resolve => setTimeout(resolve, 80));
+        context.clearRect(0, 0, width, height);
+        context.drawImage(image, 0, 0);
+      }
+      context.globalCompositeOperation = "destination-over";
+      context.fillStyle = getComputedStyle(slide).backgroundColor;
+      context.fillRect(0, 0, canvas.width / 2, canvas.height / 2);
+      return new Promise((resolve, reject) => {
+        canvas.toBlob(png => png ? resolve(png) : reject(new Error("Could not create a PNG")), "image/png");
+      });
+    }
+
+    if (!navigator.clipboard?.write || !window.ClipboardItem) {
+      copyButton.setAttribute("aria-disabled", "true");
+      copyButton.setAttribute("aria-describedby", copyStatus.id);
+      copyStatus.textContent = copyButton.title = "Copy PNG requires a browser with clipboard support over HTTPS or localhost.";
+    }
+    copyButton.addEventListener("click", async () => {
+      if (copyButton.hasAttribute("aria-disabled")) return;
+      copyButton.setAttribute("aria-disabled", "true");
+      copyButton.textContent = "Copying…";
+      copyStatus.textContent = "Copying card.";
+      const png = cardPNG(slides[active]);
+      try {
+
+        await Promise.all([png, navigator.clipboard.write([new ClipboardItem({"image/png": png})])]);
+        copyButton.textContent = "Copied";
+        copyStatus.textContent = "Card copied as PNG.";
+      } catch {
+        copyButton.textContent = "Copy failed";
+        copyStatus.textContent = "Could not copy the card. Try again.";
+      } finally {
+        setTimeout(() => {
+          copyButton.textContent = "Copy PNG";
+          copyButton.removeAttribute("aria-disabled");
+        }, 1800);
+      }
+    });
+
+    const months = [...deck.querySelectorAll(".month")];
+    const monthDetail = deck.querySelector(".month-detail");
+    const peaks = months.filter(month => month.hasAttribute("data-peak"));
+    function selectMonth(selected) {
+      for (const month of months) month.setAttribute("aria-pressed", month === selected);
+      const label = selected.getAttribute("aria-label").replace(", ", " · ");
+      const peakLabel = peaks.length > 1 ? " · Tied for busiest month" : " · Busiest month";
+      monthDetail.textContent = label + (peaks.includes(selected) ? peakLabel : "");
+    }
+    for (const month of months) {
+      month.addEventListener("click", () => selectMonth(month));
+    }
+    selectMonth(peaks[0] || months[0]);
+
+    footer.hidden = false;
+    deck.dataset.ready = "";
+    openHash();
+    const visibleRatio = .6;
+    const observer = new IntersectionObserver(entries => {
+
+      const visible = entries.find(entry => entry.intersectionRatio >= visibleRatio &&
+        Math.abs(entry.target.offsetLeft - deck.scrollLeft) <= deck.clientWidth * (1 - visibleRatio));
+      if (visible) selectSlide(slides.indexOf(visible.target), true);
+    }, {root: deck, threshold: visibleRatio});
+    for (const slide of slides) observer.observe(slide);
+  </script>
+</body>
+</html>

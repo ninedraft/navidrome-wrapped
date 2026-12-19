@@ -112,12 +112,12 @@ func (s source) servePage(w http.ResponseWriter, r *http.Request, key db.GetRepo
 		if err != nil {
 			return err
 		}
-		return overview.Execute(w, struct {
-			snapshot
-			Years   []db.ListReportYearsRow
-			SignOut bool
-			Period  overviewPeriod
-		}{data, years, s.identity.UsesSessions(), overviewPeriodFor(data)})
+		return overview.Execute(w, overviewPage{
+			snapshot: data,
+			Years:    years,
+			SignOut:  s.identity.UsesSessions(),
+			Period:   overviewPeriodFor(data),
+		})
 	})(w, r, key)
 }
 

@@ -2,6 +2,20 @@
 
 Yearly listening reports for Navidrome. See the [configuration reference](CONFIGURATION.md) for service and plugin settings and the [project specification](spec.md) for the report format.
 
+## Demo
+
+Open [demo/index.html](demo/index.html) in a browser from a local checkout, or download the file and open it directly. The gallery and cover art work offline. The listener, music, and artwork are fictional. Sign-in, year switching, and JSON and CSV downloads are unavailable in the demo. Copy PNG uses the browser clipboard where supported.
+
+| Desktop recap | Mobile activity |
+| --- | --- |
+| ![Desktop demo recap with 1,284 plays, fictional album artwork, and a blue vinyl record](demo/desktop.png) | ![Mobile demo activity card showing monthly play counts and the August peak](demo/mobile.png) |
+
+Regenerate the HTML after changing the gallery template or demo fixture.
+
+```sh
+UPDATE_PUBLIC_DEMO=1 go test -run '^TestPublicDemo$' ./internal/reports
+```
+
 ## Quick start for an existing Navidrome server
 
 Use Navidrome v0.65.0 and a separate HTTPS name for Wrapped, such as

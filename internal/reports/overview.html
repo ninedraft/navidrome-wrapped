@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Navidrome Wrapped {{.Year}}</title>
+  <title>Navidrome Wrapped {{.Year}}{{if .DemoCovers}} · Fictional demo{{end}}</title>
   <style>
     :root {
       color-scheme: dark;
@@ -211,9 +211,13 @@
 </head>
 <body>
   {{$base := printf "/api/v1/reports/%s/%d/" .ListenerUUID .Year}}
+  {{$demoCovers := .DemoCovers}}
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand"><span class="mark" aria-hidden="true"></span> Navidrome <small>Wrapped {{.Year}}</small></div>
+      {{if $demoCovers}}
+      <span class="downloads">Fictional demo</span>
+      {{else}}
       <div class="report-controls">
         <form method="get" action="/">
           <label for="report-year">Year</label>
@@ -228,19 +232,23 @@
         <a href="{{$base}}report.json" aria-label="Download JSON">JSON</a>
         <a href="{{$base}}report.zip" aria-label="Download CSV ZIP">CSV ZIP</a>
       </nav>
+      {{end}}
     </div>
   </header>
   <main>
     <h1 class="visually-hidden">Navidrome Wrapped {{.Year}}</h1>
     {{$period := .Period}}
     <aside class="snapshot-details" aria-label="Snapshot details">
+      {{if $demoCovers}}
+      <p>Fictional listening history and artwork for a sample listener. Sign-in, year switching, and JSON and CSV downloads are unavailable in this demo.</p>
+      {{end}}
       <p>Generated {{template "snapshot-time" $period.Generated}} · Timezone {{.Report.Timezone}}</p>
       {{if $period.Available}}
       <p>Reporting period from {{template "snapshot-time" $period.Start}} up to (excluding) {{template "snapshot-time" $period.End}}.</p>
       {{if not ($period.Start.Before $period.End)}}<p>The reporting period is empty.</p>{{end}}
       {{else}}<p>Reporting period unavailable.</p>{{end}}
       {{if not .Report.TotalPlays}}<p>This saved report has zero recorded plays.</p>{{end}}
-      <p>Reports use the listening history available in Navidrome at collection time. History may be incomplete. The annual cutoff is December 1 in the report timezone.</p>
+      {{if not $demoCovers}}<p>Reports use the listening history available in Navidrome at collection time. History may be incomplete. The annual cutoff is December 1 in the report timezone.</p>{{end}}
       {{if .Report.UnresolvedPlays}}<p>Unresolved plays are scrobbles that could not be matched to tracks. They count toward totals and monthly activity. Rankings use matched tracks.</p>{{end}}
     </aside>
     <nav class="sections" aria-label="Report sections">
@@ -268,7 +276,7 @@
           {{$leadCover := ""}}
           {{with .Report.TopAlbums}}{{$leadCover = (index . 0).CoverDigest}}{{end}}
           {{if not $leadCover}}{{with .Report.TopTracks}}{{$leadCover = (index . 0).CoverDigest}}{{end}}{{end}}
-          {{with $leadCover}}{{template "cover" (print $base "covers/" .)}}{{end}}
+          {{with $leadCover}}{{template "cover" (or (index $demoCovers .) (print $base "covers/" .))}}{{end}}
           <span class="record"></span>
         </div>
         {{if or .Report.TopArtists .Report.TopTracks .Report.TopAlbums}}
@@ -315,7 +323,7 @@
               {{if eq .Rank 1}}
               <div class="feature">
                 <span class="feature-rank" aria-hidden="true">{{.Place}}.</span>
-                {{template "cover" (and .CoverDigest (print $base "covers/" .CoverDigest))}}
+                {{template "cover" (and .CoverDigest (or (index $demoCovers .CoverDigest) (print $base "covers/" .CoverDigest)))}}
                 <div class="feature-copy">
                   <h3>{{.Name}}</h3>
                   <p class="feature-meta">
@@ -337,7 +345,7 @@
         <div class="cover-pile" aria-hidden="true">
           {{range $index, $album := $.Report.TopAlbums}}
             {{if ge $index 5}}{{break}}{{end}}
-            {{with $album.CoverDigest}}{{template "cover" (print $base "covers/" .)}}{{end}}
+            {{with $album.CoverDigest}}{{template "cover" (or (index $demoCovers .) (print $base "covers/" .))}}{{end}}
           {{end}}
         </div>
         {{end}}
@@ -351,7 +359,7 @@
           {{range topRanks .}}
             <li value="{{.Place}}">
               <span class="album-rank">#{{.Place}}</span>
-              {{template "cover" (and .CoverDigest (print $base "covers/" .CoverDigest))}}
+              {{template "cover" (and .CoverDigest (or (index $demoCovers .CoverDigest) (print $base "covers/" .CoverDigest)))}}
               <div><h3>{{.Name}}</h3>{{with .ArtistName}} <p class="subtle">· {{.}}</p>{{end}}</div>
               <strong class="album-plays">{{template "play-count" .Plays}}<span class="rank-duration">{{rankDuration .}}</span></strong>
             </li>
