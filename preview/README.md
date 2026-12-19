@@ -146,6 +146,65 @@ HTTP 422 and the specific missing WASM import.
 See the [compatibility findings](../NAVIDROME_COMPATIBILITY.md) and
 [pinned image digests](navidrome-images.txt).
 
+## Scrobble and queue benchmark
+
+Use the preview prerequisites and a Docker host with cgroup v2. Run each
+workload separately so the containers have comparable access to CPU and memory.
+The arguments are listener count and plays per listener.
+
+```sh
+./preview/capacity.sh 1 5000
+./preview/capacity.sh 1 100000
+./preview/capacity.sh 1 1000000
+./preview/capacity.sh 10 100000
+./preview/capacity.sh 100 5000
+```
+
+Each run builds Wrapped, starts a fresh Compose project on the pinned Navidrome
+v0.65.0 image, and seeds up to one million synthetic rows in its disposable
+Navidrome volume. The rows alternate between two fixture tracks and are spaced
+27 seconds apart in the 2025 report window. Collection uses the real WASM plugin,
+Navidrome task worker and HTTPS ingest. The runner checks that every task
+completed and every listener's saved report contains the expected play count and
+two resolved tracks.
+
+The benchmark uses loopback ports 14538 and 18448 and subnet 172.30.75.0/29.
+Override them with `PREVIEW_NAVIDROME_PORT`, `PREVIEW_HTTPS_PORT`,
+`PREVIEW_SUBNET` and `PREVIEW_PROXY_IP`. The runner waits up to three minutes
+for the queue after enabling the plugin, then removes its containers and
+volumes. The private directory under `dist/capacity.*` holds `result.txt`,
+container logs and fixture credentials.
+
+Queue drain is measured from the first enqueue to the last task update in
+Navidrome's task database. Worker time is measured from Navidrome's timestamped
+task start and finish logs. Use the host timing for the 60-second per-task
+budget. The plugin's own duration log can underreport elapsed time.
+[Navidrome task limits](https://github.com/navidrome/navidrome/blob/v0.65.0/plugins/README.md#task) ·
+[Wrapped timing issue](https://github.com/ninedraft/navidrome-wrapped/issues/1)
+
+### December 19, 2026 measurements
+
+The Docker VM had two ARM64 vCPUs and 2.91 GiB RAM. CPU is the increase in
+cumulative container CPU time across the refresh and queue polling. Peak
+memory is the cgroup high-water mark since container start, including fixture
+setup and filesystem cache.
+
+| Listeners | Plays per listener | Worker seconds (min / median / max) | Queue drain (s) | CPU seconds (Navidrome / Wrapped) | Peak MiB (Navidrome / Wrapped) |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 5,000 | 0.454 | 0.454 | 3.85 / 0.02 | 183.7 / 19.5 |
+| 1 | 100,000 | 5.175 | 5.176 | 7.98 / 0.02 | 229.6 / 19.0 |
+| 1 | 1,000,000 | 50.053 | 50.053 | 53.95 / 0.02 | 1,057.1 / 18.5 |
+| 10 | 100,000 | 5.160 / 5.829 / 6.988 | 60.557 | 66.65 / 0.05 | 414.1 / 18.9 |
+| 100 | 5,000 | 0.195 / 0.293 / 0.486 | 28.985 | 31.82 / 0.34 | 295.2 / 28.2 |
+
+All five workloads saved the expected reports. Relative to the 5,000-play
+baseline, a 100,000-play refresh took about 11 times as long. Ten of those
+refreshes took about a minute to drain with one worker. A separate million-play
+run drained in 58.458 seconds, within about two seconds of the worker limit,
+and peaked at 1.30 GiB in Navidrome. These observations cover two distinct
+tracks per listener on one VM. Larger libraries and slower or busier servers
+can change the result.
+
 ## Synology loopback preview
 
 Run `./preview/synology.sh` with the same prerequisites as the compatibility
