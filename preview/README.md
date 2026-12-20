@@ -205,6 +205,31 @@ and peaked at 1.30 GiB in Navidrome. These observations cover two distinct
 tracks per listener on one VM. Larger libraries and slower or busier servers
 can change the result.
 
+## SQLite ingest recovery rehearsal
+
+Run from the repository root with Go and Docker. The container uses its own
+loopback network and a fresh 32 MiB RAM-backed state directory.
+
+```sh
+CGO_ENABLED=0 GOOS=linux go build -o dist/recovery-wrapped ./cmd/navidrome-wrapped
+docker run --rm --network none --read-only --platform "linux/$(go env GOARCH)" \
+  --tmpfs /state:rw,noexec,nosuid,size=32m,mode=0700 \
+  --mount "type=bind,src=$PWD/dist/recovery-wrapped,dst=/navidrome-wrapped,readonly" \
+  --mount "type=bind,src=$PWD/preview/recovery.py,dst=/recovery.py,readonly" \
+  python:3.13-slim python /recovery.py
+```
+
+The runner fills the tmpfs and checks that ingest returns HTTP 500 and logs
+`SQLITE_FULL` without fixture credentials or report contents. It then frees
+space and restarts Wrapped. A fixture-only SQLite trigger forces uncommitted
+pages into the WAL during the next replacement, allowing the runner to kill
+the service while the original report is still committed. After each restart
+it checks SQLite integrity, foreign keys, the full JSON export, and the sole
+referenced cover. It also checks that a successful retry replaces the report
+and reclaims the old cover, and that replay and stale uploads preserve the
+replacement. The final clean shutdown allows the operator `diagnose` check
+to run against the standalone database.
+
 ## Synology loopback preview
 
 Run `./preview/synology.sh` with the same prerequisites as the compatibility

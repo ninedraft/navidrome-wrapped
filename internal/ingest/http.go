@@ -66,8 +66,8 @@ func Register(mux *http.ServeMux, pool *sql.DB, token []byte, now func() time.Ti
 			// SQLite error strings may contain statement or trigger text.
 			attrs := []any{"stage", "store", "status", http.StatusInternalServerError,
 				"year", upload.Year, "duration_ms", time.Since(started).Milliseconds()}
-			if sqliteErr, ok := errors.AsType[*sqlite3.Error](err); ok {
-				attrs = append(attrs, "sqlite_code", int(sqliteErr.ExtendedCode()))
+			if code, ok := errors.AsType[sqlite3.ExtendedErrorCode](err); ok {
+				attrs = append(attrs, "sqlite_code", int(code))
 			}
 			slog.ErrorContext(ctx, "report ingest failed", attrs...)
 			http.Error(w, "could not save report", http.StatusInternalServerError)
